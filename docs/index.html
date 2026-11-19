@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Shortcut Sheet · Hold a key, see every shortcut for the app you are in</title>
+<meta name="description" content="A focusless keyboard-shortcut overlay for Windows, written in pure Rust. Hold Ctrl or any key you name, search the shortcuts for your active app, and fire one without your caret ever moving.">
+<meta property="og:title" content="Shortcut Sheet">
+<meta property="og:description" content="Hold a key, see the shortcuts for the app you are in, and fire one without leaving it. Pure Rust. Zero focus stealing. 0 fps idle.">
+<meta property="og:type" content="website">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='2' y='2' width='28' height='28' rx='6' fill='%23232323' stroke='%23464646' stroke-width='2'/%3E%3Ctext x='16' y='22' font-family='Consolas,monospace' font-size='16' font-weight='bold' fill='%237FAECE' text-anchor='middle'%3ES%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-download" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 3v12m0 0 5-5m-5 5-5-5M4 21h16"/></symbol>
+  <symbol id="i-github" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.9-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.9 1.52 2.34 1.08 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.55-1.11-4.55-4.94 0-1.1.39-1.99 1.03-2.69-.1-.25-.45-1.27.1-2.64 0 0 .84-.27 2.75 1.02a9.58 9.58 0 0 1 5 0c1.91-1.3 2.75-1.02 2.75-1.02.55 1.37.2 2.39.1 2.64.64.7 1.03 1.6 1.03 2.69 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85V21c0 .27.18.58.69.48A10 10 0 0 0 12 2Z"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.4" fill="currentColor"/><path stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 2.5v2.6M12 18.9v2.6M2.5 12h2.6M18.9 12h2.6M5 5l1.8 1.8M17.2 17.2 19 19M19 5l-1.8 1.8M6.8 17.2 5 19"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path fill="currentColor" d="M20.6 14.6A8.6 8.6 0 0 1 9.4 3.4a8.6 8.6 0 1 0 11.2 11.2Z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path stroke="currentColor" stroke-width="2" stroke-linecap="round" d="m15.5 15.5 5 5"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.5 5 5 10-11"/></symbol>
+  <symbol id="i-zap" viewBox="0 0 24 24"><path fill="currentColor" d="M13 2 4 14h6l-1 8 9-12h-6l1-8Z"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M12 2 4 5.5v6c0 5 3.4 8.6 8 10.5 4.6-1.9 8-5.5 8-10.5v-6L12 2Z"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m8.8 12 2.2 2.2 4.2-4.4"/></symbol>
+  <symbol id="i-box" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M12 2 3 7v10l9 5 9-5V7l-9-5Z"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M3 7l9 5 9-5M12 12v10"/></symbol>
+  <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="16" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m6.5 9 3 3-3 3M12.5 15h5"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+  <symbol id="i-flask" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M9.5 2.5h5M10.5 2.5v6L4.8 18a2.4 2.4 0 0 0 2.1 3.5h10.2a2.4 2.4 0 0 0 2.1-3.5L13.5 8.5v-6M7.5 14.5h9"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="14" r="4.5" fill="none" stroke="currentColor" stroke-width="2"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="m11.5 10.5 8-8M17 5l2.5 2.5M14.5 7.5 17 10"/></symbol>
+</svg>
+
+<div class="ambient" aria-hidden="true"><i class="g1"></i><i class="g2"></i><i class="g3"></i></div>
+<div class="grain" aria-hidden="true"></div>
+
+<nav class="site-nav" id="nav">
+  <div class="nav-in">
+    <a class="brand" href="#top" aria-label="Shortcut Sheet home">
+      <span class="brand-cap">S</span> shortcut-sheet <span class="ver-pill">v0.4.0</span>
+    </a>
+    <div class="nav-links" id="navLinks">
+      <a href="#summon">Summon</a>
+      <a href="#focus">Focus</a>
+      <a href="#numbers">Numbers</a>
+      <a href="#install">Install</a>
+    </div>
+    <div class="nav-cta">
+      <div class="theme-seg" role="group" aria-label="Page theme">
+        <button type="button" data-set-theme="light" aria-pressed="false"><svg aria-hidden="true"><use href="#i-sun"/></svg>Light</button>
+        <button type="button" data-set-theme="dark" aria-pressed="true"><svg aria-hidden="true"><use href="#i-moon"/></svg>Dark</button>
+      </div>
+      <a class="btn btn-primary btn-sm" href="https://github.com/its-jani/shortcut-sheet/releases" target="_blank" rel="noopener"><svg aria-hidden="true"><use href="#i-download"/></svg>Download</a>
+    </div>
+  </div>
+</nav>
+
+<main id="top">
+
+  <!-- ============ HERO ============ -->
+  <header class="hero" id="hero">
+    <div class="col hero-grid">
+      <div class="hero-copy">
+        <span class="eyebrow rv"><span class="dot"></span>Windows 10 / 11 · pure Rust · MIT</span>
+        <h1>
+          <span class="line"><span>Hold a key.</span></span>
+          <span class="line"><span>See every shortcut.</span></span>
+          <span class="line"><span>Never leave your app.</span></span>
+        </h1>
+        <p class="hero-sub rv" style="--d:220ms">Shortcut Sheet is a focusless cheat-sheet overlay for Windows. Hold <strong>Ctrl</strong>, or any key you name from <strong>F13</strong> to <strong>Caps</strong> to <strong>Ctrl+Shift</strong>, and the shortcuts for the app you are in appear centered on its window. Fire one and the real chord lands where your caret already was.</p>
+        <div class="hero-ctas rv" style="--d:320ms">
+          <a class="btn btn-primary" href="https://github.com/its-jani/shortcut-sheet/releases" target="_blank" rel="noopener"><svg aria-hidden="true"><use href="#i-download"/></svg>Download v0.4.0 for Windows</a>
+          <a class="btn btn-ghost" href="https://github.com/its-jani/shortcut-sheet" target="_blank" rel="noopener"><svg aria-hidden="true"><use href="#i-github"/></svg>View on GitHub</a>
+        </div>
+        <div class="hero-stats rv" style="--d:420ms">
+          <span><i></i><b>0 fps</b>&nbsp;idle repaint</span>
+          <span><i></i><b>&le;50 ms</b>&nbsp;summon budget</span>
+          <span><i></i><b>127</b>&nbsp;tests passing</span>
+          <span><i></i><b>1 exe</b>&nbsp;zero runtime deps</span>
+        </div>
+      </div>
+
+      <div class="hero-stage rv" style="--d:260ms">
+        <div class="workspace" id="workspace">
+          <div class="wall-glow" data-plane="0.05"></div>
+          <div class="editor-win" id="heroEditor" data-plane="0.12">
+            <div class="win-bar">
+              <span class="win-tab"><span class="rust">RS</span> main.rs</span>
+              <span class="win-glyphs"><span>&#8211;</span><span>&#9633;</span><span class="x">&#10005;</span></span>
+            </div>
+            <div class="code" aria-hidden="true">
+              <div class="ln"><span class="no">18</span><span><span class="kw">fn</span> <span class="fn">main</span>() -&gt; eframe::Result&lt;()&gt; {</span></div>
+              <div class="ln"><span class="no">21</span><span>    platform::<span class="fn">make_process_dpi_aware</span>();</span></div>
+              <div class="ln"><span class="no">23</span><span>    <span class="kw">let</span> dir = <span class="fn">data_dir</span>();</span></div>
+              <div class="ln"><span class="no">28</span><span>    <span class="kw">let</span> catalog = Catalog::<span class="fn">load</span>(&amp;dir)?;</span></div>
+              <div class="ln"><span class="no">44</span><span>    <span class="kw">let</span> triggers = settings.<span class="fn">triggers</span>();</span></div>
+              <div class="ln"><span class="no">45</span><span>    <span class="kw">let</span> hook = platform::HookConfig {</span></div>
+              <div class="ln"><span class="no">46</span><span>        trigger: triggers.<span class="fn">hold_keys</span>(),</span></div>
+              <div class="ln"><span class="no">47</span><span>        hold: settings.<span class="fn">hold</span>(),</span></div>
+              <div class="ln"><span class="no">48</span><span>        chord: triggers.<span class="fn">chord_keys</span>(),</span></div>
+              <div class="ln"><span class="no">49</span><span>    };<span class="caret" id="heroCaret"></span></span></div>
+            </div>
+            <div class="cmd-palette" aria-hidden="true">
+              <div class="cp-field">&gt; command palette</div>
+              <div class="cp-row sel">Preferences: Open Settings (JSON)</div>
+              <div class="cp-row">Tasks: Run Task</div>
+              <div class="cp-row">View: Toggle Terminal</div>
+            </div>
+          </div>
+          <div class="ov-mount" id="heroOverlayMount" data-plane="0.2"></div>
+          <div class="taskbar" aria-hidden="true">
+            <span class="tb-icon live">S</span>
+            <span class="tb-icon" style="color:var(--code-kw)">{ }</span>
+            <span class="tb-icon" style="color:var(--code-num)">C</span>
+            <span class="tb-icon" style="color:var(--code-str)">X</span>
+            <span class="tb-tray"><span class="ss-tray">S</span><span id="tbClock">21:47</span></span>
+          </div>
+        </div>
+        <div class="preview-bar">
+          <div class="theme-seg" role="group" aria-label="Preview theme">
+            <button type="button" data-set-theme="light" aria-pressed="false"><svg aria-hidden="true"><use href="#i-sun"/></svg>Light</button>
+            <button type="button" data-set-theme="dark" aria-pressed="true"><svg aria-hidden="true"><use href="#i-moon"/></svg>Dark</button>
+          </div>
+          <button type="button" class="hold-pill" id="heroHold" aria-label="Press and hold to summon the overlay">
+            <span class="cap word">Ctrl</span> hold to summon
+          </button>
+          <span class="preview-note">the overlay, live · centered on the window, not the screen</span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ============ SUMMON ============ -->
+  <section id="summon" aria-labelledby="summonTitle">
+    <div class="col">
+      <div class="sec-head rv">
+        <p class="kicker">The trigger engine</p>
+        <h2 id="summonTitle">Summon from any key or key set.</h2>
+        <p class="sec-sub">One global low-level keyboard hook watches two independent modes: a <strong>long press</strong> of any key or set of keys held together, and an <strong>instant chord</strong> with no delay at all. Left and right Ctrl are one key. Injected input is rejected, so the app's own fired combos never re-trigger it. Try both below, with the real <code>settings.json</code> controls.</p>
+      </div>
+
+      <div class="lab-grid">
+        <div class="panel rv">
+          <div class="panel-head"><h3>Trigger lab</h3><span class="tag">hook proc · no alloc, no lock, no I/O</span></div>
+          <div class="mode-row" role="group" aria-label="Trigger mode">
+            <button type="button" class="mode-btn" id="modeHold" aria-pressed="true">Long press<small>hold the trigger for hold_ms, nothing else pressed</small></button>
+            <button type="button" class="mode-btn" id="modeInstant" aria-pressed="false">Instant chord<small>press the chord together, sheet stays until dismissed</small></button>
+          </div>
+          <div class="key-stage" id="keyStage">
+            <p class="stage-hint" id="stageHint">press and hold the key below</p>
+            <div class="drill-caps" id="drillCaps"></div>
+            <div class="hold-track" id="holdTrack"><div class="hold-fill" id="holdFill"></div></div>
+            <div class="stage-ov" id="stageOverlayMount"></div>
+          </div>
+          <p class="stage-caption" id="stageCaption"><b>Keys are watched, never swallowed.</b> The hook does not eat your trigger key, which is why a modifier, a high function key or a spare key makes a good trigger. A completed instant chord always wins over a hold in progress.</p>
+        </div>
+
+        <div class="panel console rv" style="--d:120ms">
+          <div class="panel-head"><h3>settings.json</h3><span class="tag">%LOCALAPPDATA%\shortcut-sheet</span></div>
+          <div class="ctl">
+            <label for="ctlTrigger">trigger</label>
+            <select id="ctlTrigger">
+              <option value="ctrl" selected>ctrl</option>
+              <option value="ctrl+shift">ctrl+shift</option>
+              <option value="f13">f13</option>
+              <option value="caps">caps</option>
+              <option value="alt">alt</option>
+              <option value="win">win</option>
+            </select>
+            <p class="desc">Any key this build can name, or a set held together. The sheet arms when the last key lands.</p>
+          </div>
+          <div class="ctl">
+            <label for="ctlHold">hold_ms</label><span class="range-val" id="holdVal">1500</span>
+            <input type="range" id="ctlHold" min="300" max="3000" step="100" value="1500">
+            <p class="desc">How long the trigger stays down before the sheet appears. The lab uses this exact delay.</p>
+          </div>
+          <div class="ctl">
+            <label for="ctlLong">long_press_enabled</label>
+            <button type="button" class="switch" id="ctlLong" role="switch" aria-checked="true" aria-label="long_press_enabled"></button>
+          </div>
+          <div class="ctl">
+            <label for="ctlInstant">instant_enabled</label>
+            <button type="button" class="switch" id="ctlInstant" role="switch" aria-checked="false" aria-label="instant_enabled"></button>
+          </div>
+          <div class="ctl">
+            <label for="ctlChord">instant_hotkey</label>
+            <select id="ctlChord">
+              <option value="Win+Alt" selected>Win+Alt</option>
+              <option value="Ctrl+Shift+P">Ctrl+Shift+P</option>
+              <option value="Ctrl+Alt+S">Ctrl+Alt+S</option>
+            </select>
+            <p class="desc">At least two keys: a bare Ctrl as an instant trigger would pop the sheet over every copy-paste.</p>
+          </div>
+          <div class="ctl">
+            <label for="ctlApp">foreground app</label>
+            <select id="ctlApp">
+              <option value="0" selected>Visual Studio Code</option>
+              <option value="1">Google Chrome</option>
+              <option value="2">Microsoft Excel</option>
+            </select>
+            <p class="desc">The lab detects this profile the way <code>--detect</code> resolves the real foreground process.</p>
+          </div>
+          <pre class="console-json" id="settingsJson" aria-live="polite"></pre>
+          <div class="console-actions">
+            <button type="button" class="btn btn-ghost btn-sm" id="ctlReset">Reset defaults</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="ctlCopy">Copy JSON</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel playground rv">
+        <div class="panel-head"><h3>Search, live</h3><span class="tag">src/ui.rs · search_score, ported exactly</span></div>
+        <div class="pg-grid">
+          <div class="pg-left">
+            <h3>Every name a command has.</h3>
+            <p>Type into the field and the real ranking runs: prefix beats word initials beats substring beats subsequence, and a match on the visible label outranks the same match on an alias. The rows below are verbatim from the compiled-in catalog.</p>
+            <div class="app-tabs" id="pgTabs" role="group" aria-label="App profile"></div>
+            <div class="try-chips" id="tryChips">
+              <span>try:</span>
+              <button type="button" class="chip" data-q="nt">nt</button>
+              <button type="button" class="chip" data-q="cp">cp</button>
+              <button type="button" class="chip" data-q="inspect element">inspect element</button>
+              <button type="button" class="chip" data-q="rct">rct</button>
+              <button type="button" class="chip" data-q="com pal">com pal</button>
+            </div>
+            <div class="band-legend">
+              <div><span class="band prefix">prefix</span> the name starts with your query</div>
+              <div><span class="band initials">initials</span> word boundaries: "nt" finds New tab</div>
+              <div><span class="band substring">substring</span> inside the name, any position</div>
+              <div><span class="band subsequence">subsequence</span> letters in order, gaps allowed</div>
+              <div><span class="band alias">alias</span> matched a name the row does not display</div>
+            </div>
+          </div>
+          <div class="pg-right">
+            <div class="pg-field">
+              <input type="text" id="pgInput" placeholder="Search" autocomplete="off" spellcheck="false" aria-label="Search shortcuts">
+              <svg class="mag" aria-hidden="true"><use href="#i-search"/></svg>
+            </div>
+            <div class="pg-meta"><span id="pgCount"></span><span class="score" id="pgScore"></span></div>
+            <div class="pg-list" id="pgList" role="listbox" aria-label="Matching shortcuts"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ FOCUS (pinned peak) ============ -->
+  <section id="focus" aria-labelledby="focusTitle">
+    <div class="focus-pin" id="focusPin">
+      <div class="focus-stage">
+        <div class="focus-head">
+          <p class="kicker">Zero focus stealing</p>
+          <h2 id="focusTitle">Invisible until needed. Gone the instant you act.</h2>
+        </div>
+        <div class="focus-diagram">
+          <div class="f-card" id="fApp">
+            <div class="win-bar"><span class="win-tab"><span class="rust">RS</span> your app</span><span class="win-glyphs"><span>&#8211;</span><span>&#9633;</span><span class="x">&#10005;</span></span></div>
+            <div class="f-app-body">
+              <div><span style="color:var(--code-kw)">let</span> sheet = Overlay::new();</div>
+              <div><span style="color:var(--code-com)">// your caret lives here</span></div>
+              <div>sheet.summon(target);<span class="caret" id="fCaret"></span></div>
+              <div class="f-palette" aria-hidden="true">
+                <div class="cp-field">&gt; </div>
+                <div class="cp-row sel">Preferences: Open Settings (JSON)</div>
+                <div class="cp-row">Tasks: Run Task</div>
+              </div>
+            </div>
+          </div>
+          <div class="f-lane">
+            <div class="lane-line"><div class="lane-fill" id="laneFill"></div></div>
+            <div class="caret-token" id="caretToken" aria-hidden="true">|</div>
+            <span class="lane-call" data-call="0">ShowWindow</span>
+            <span class="lane-call" data-call="1">Activate()</span>
+            <span class="lane-call" data-call="2">give_back_focus</span>
+            <span class="lane-call" data-call="3">SendInput</span>
+          </div>
+          <div class="f-card" id="fOverlay">
+            <div class="win-bar"><span class="win-tab">shortcut-sheet</span><span class="win-glyphs"><span class="x">&#10005;</span></span></div>
+            <div class="f-ov-body" id="fOvBody"></div>
+          </div>
+        </div>
+        <div class="focus-steps" id="focusSteps">
+          <div class="f-step" data-step="0">
+            <h4><span class="n">1</span>It never activates</h4>
+            <p>The overlay is a tool window, topmost, centered on the foreground window's rect. Your caret does not move.</p>
+            <code>WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST</code>
+          </div>
+          <div class="f-step" data-step="1">
+            <h4><span class="n">2</span>One deliberate exception</h4>
+            <p>Clicking into the search box calls Activate() on purpose, and the session's target hwnd is saved first.</p>
+            <code>self.target = Some(target);
+platform::activate(hwnd);</code>
+          </div>
+          <div class="f-step" data-step="2">
+            <h4><span class="n">3</span>The caret goes home first</h4>
+            <p>Enter fires the row. Before any input is injected, give_back_focus() re-activates the exact window the session came from.</p>
+            <code>let Some(target) = self.target.take();
+platform::activate(target.0);</code>
+          </div>
+          <div class="f-step" data-step="3">
+            <h4><span class="n">4</span>The chord lands in your app</h4>
+            <p>SendInput delivers the combo in canonical modifier-first order. The overlay hides. Your app runs the command.</p>
+            <code>platform::send_combo(&amp;combo);
+// SendInput, modifier-first</code>
+          </div>
+        </div>
+        <p class="focus-foot">every Win32 call and every unsafe block lives in one module: src/platform/win32.rs</p>
+        <div class="focus-progress" aria-hidden="true"><i id="focusProgress"></i></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ NUMBERS ============ -->
+  <section id="numbers" aria-labelledby="numbersTitle">
+    <div class="col">
+      <div class="sec-head rv">
+        <p class="kicker">Engineering, measured</p>
+        <h2 id="numbersTitle">Hard numbers, from the repo's own probes.</h2>
+        <p class="sec-sub">Nothing here is a marketing estimate. The idle figure comes from a CPU-seconds probe with the panel verified on screen at both ends of the window; the test count is <code>cargo test</code> on this commit; the dataset counts are read straight out of <code>src/data/apps.json</code>.</p>
+      </div>
+
+      <div class="num-grid">
+        <div class="panel idle-panel rv" id="idlePanel">
+          <div class="idle-top">
+            <span class="idle-big">0<small>fps idle repaint</small></span>
+            <span class="idle-tag">~340&times; less CPU</span>
+          </div>
+          <p>An open, idle panel paints zero frames a second. The hook, the tray and a <code>SetWinEventHook</code> foreground-change watch wake the loop instead of a repaint timer, so looking at the sheet costs nothing.</p>
+          <div class="cpu-bars">
+            <div class="cpu-bar before">
+              <label><span>before · continuous repaint loop</span><b>1.008 CPU-s per idle second</b></label>
+              <div class="cpu-track"><div class="cpu-fill"></div></div>
+            </div>
+            <div class="cpu-bar after">
+              <label><span>after · event-driven wakes</span><b>0.003 CPU-s per idle second</b></label>
+              <div class="cpu-track"><div class="cpu-fill"></div></div>
+            </div>
+          </div>
+          <p class="idle-method">probe: replica/tmp/repaint.ps1 · 10 s window · 10.08 CPU-s before, 0.03 after · one core saturated, then one or two frames across the whole window · BUG-007<br>hidden path: ~8 Hz poll, 0.19 CPU-s per 8 s, measured unchanged · the trigger path stays instant either way</p>
+        </div>
+
+        <div class="metric-stack">
+          <div class="panel metric rv" style="--d:60ms">
+            <span class="val"><span data-count="127">0</span></span>
+            <div><h4>unit tests passing</h4><p>Trigger state machine, key parsing, search ranking, focus hand-back, degrade-don't-fail stores. 0 failed.</p></div>
+            <span class="m-ico green"><svg aria-hidden="true"><use href="#i-flask"/></svg></span>
+          </div>
+          <div class="panel metric rv" style="--d:120ms">
+            <span class="val"><span data-count="26">0</span><small> + 64</small></span>
+            <div><h4>app profiles + roster names</h4><p>26 filled schemas across 8 categories, 64 more apps recognised by process name. 90 answers, not one generic list.</p></div>
+            <span class="m-ico"><svg aria-hidden="true"><use href="#i-grid"/></svg></span>
+          </div>
+          <div class="panel metric rv" style="--d:180ms">
+            <span class="val"><span data-count="511">0</span></span>
+            <div><h4>shortcut rows shipped inside the exe</h4><p>Human-readable chords parsed once at load. User JSON merges over the top; tombstones delete by name.</p></div>
+            <span class="m-ico amber"><svg aria-hidden="true"><use href="#i-key"/></svg></span>
+          </div>
+          <div class="panel metric rv" style="--d:240ms">
+            <span class="val">&le;50<small> ms</small></span>
+            <div><h4>trigger-to-first-frame budget</h4><p>The overlay window is created once and hidden, never destroyed. Showing it is a repaint, not a construction.</p></div>
+            <span class="m-ico"><svg aria-hidden="true"><use href="#i-zap"/></svg></span>
+          </div>
+          <div class="panel metric rv" style="--d:300ms">
+            <span class="val">1<small> exe</small></span>
+            <div><h4>native Rust binary, zero runtime deps</h4><p>eframe with glow only, no wgpu. Thin LTO, one codegen unit, debuginfo stripped. No installer, no runtime.</p></div>
+            <span class="m-ico green"><svg aria-hidden="true"><use href="#i-box"/></svg></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="roster rv">
+        <div class="roster-head"><h3>The catalog, by category</h3><span>26 profiles with rows · letter avatars, never third-party logos</span></div>
+        <div id="rosterRows"></div>
+      </div>
+
+      <div class="panel threads rv">
+        <h3>Three threads, one direction of data flow <span>no shared mutable state</span></h3>
+        <div class="thread-flow">
+          <div class="thread"><h5>hook thread</h5><p>Low-level keyboard proc + 50 ms timer. A pure hold state machine decides Show/Hide. No allocation, no locking, no I/O, safely under LowLevelHooksTimeout.</p></div>
+          <span class="thread-arrow">mpsc(8) &rarr;</span>
+          <div class="thread"><h5>UI thread · eframe</h5><p>Drains at most 8 events per frame with try_recv. A stalled UI drops stale events instead of replaying old overlays. Hidden idle is a ~8 Hz poll; open idle is zero frames.</p></div>
+          <span class="thread-arrow">&rarr;</span>
+          <div class="thread"><h5>store, on demand</h5><p>JSON load/save with atomic writes. Learning progress per (app, collection) survives restarts. Damaged user files degrade one setting, never the app.</p></div>
+        </div>
+        <div class="thread-notes">
+          <span><i>&#10003;</i> injected input rejected (LLMHF_INJECTED)</span>
+          <span><i>&#10003;</i> left/right modifiers fold to one key</span>
+          <span><i>&#10003;</i> no network access, no telemetry</span>
+          <span><i>&#10003;</i> tray icon is the only shell presence</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ INSTALL ============ -->
+  <section id="install" aria-labelledby="installTitle">
+    <div class="col">
+      <div class="sec-head rv">
+        <p class="kicker">Get it running</p>
+        <h2 id="installTitle">Two paths, one hold away.</h2>
+      </div>
+      <div class="install-grid">
+        <div class="panel path rv">
+          <div class="path-head">
+            <span class="p-ico"><svg aria-hidden="true"><use href="#i-download"/></svg></span>
+            <div><h3>Download the release</h3><p>Windows 10 / 11, x86_64 · v0.4.0</p></div>
+          </div>
+          <ol class="steps">
+            <li><span>Grab <code>shortcut-sheet.exe</code> from GitHub Releases.</span></li>
+            <li><span>Run it. A tray icon appears; there is no taskbar entry and no console.</span></li>
+            <li><span>Hold <code>Ctrl</code> for ~1.5 s in any supported app. Search, click or press Enter. Release to dismiss.</span></li>
+          </ol>
+          <a class="btn btn-primary" href="https://github.com/its-jani/shortcut-sheet/releases" target="_blank" rel="noopener"><svg aria-hidden="true"><use href="#i-download"/></svg>Download v0.4.0 for Windows</a>
+        </div>
+        <div class="panel path rv" style="--d:120ms">
+          <div class="path-head">
+            <span class="p-ico"><svg aria-hidden="true"><use href="#i-terminal"/></svg></span>
+            <div><h3>Build from source</h3><p>Rust 1.88+ · MSVC toolchain</p></div>
+          </div>
+          <div class="codeblock"><button type="button" class="copy-btn" data-copy="cargo build --release">copy</button><span class="c"># clone, then:</span>
+<span class="p">cargo</span> build --release
+target\release\shortcut-sheet.exe
+
+<span class="c"># development</span>
+<span class="p">cargo</span> run
+<span class="p">cargo</span> test</div>
+          <ol class="steps">
+            <li><span>Release profile: <code>lto = "thin"</code>, <code>codegen-units = 1</code>, <code>strip = "debuginfo"</code>.</span></li>
+            <li><span>Probe your own desktop with <code>--detect</code>, or screenshot the overlay with <code>--peek="Visual Studio Code"</code>.</span></li>
+          </ol>
+          <a class="btn btn-ghost" href="https://github.com/its-jani/shortcut-sheet" target="_blank" rel="noopener"><svg aria-hidden="true"><use href="#i-github"/></svg>View on GitHub</a>
+        </div>
+      </div>
+
+      <div class="install-notes">
+        <div class="panel note-card rv">
+          <h4><svg aria-hidden="true"><use href="#i-key"/></svg>Make it yours</h4>
+          <p>Everything lives under <code>%LOCALAPPDATA%\shortcut-sheet\</code>. Edit <code>settings.json</code> to rename the trigger, merge your own rows in <code>apps/&lt;app&gt;.json</code>, and tombstone anything with <code>"removed": true</code>. A typo costs one setting, never the app.</p>
+          <div class="codeblock"><button type="button" class="copy-btn" data-copy='{ "trigger": "ctrl", "hold_ms": 1500, "instant_enabled": true, "instant_hotkey": "Win+Alt", "theme": "system" }'>copy</button>{ <span style="color:var(--accent)">"trigger"</span>: <span style="color:var(--success)">"f13"</span>, <span style="color:var(--accent)">"hold_ms"</span>: <span style="color:var(--amber)">900</span>,
+  <span style="color:var(--accent)">"instant_enabled"</span>: <span style="color:var(--danger)">true</span>, <span style="color:var(--accent)">"instant_hotkey"</span>: <span style="color:var(--success)">"Win+Alt"</span> }</div>
+        </div>
+        <div class="panel note-card rv" style="--d:120ms">
+          <h4><svg aria-hidden="true"><use href="#i-shield"/></svg>Private by construction</h4>
+          <p>Shortcut Sheet runs entirely offline. It reads the foreground window's process name to pick a profile, keeps settings and learning progress in your local app-data folder, and makes no network connections of any kind. Diagnostics roll to <code>logs\shortcut-sheet.log.&lt;date&gt;</code>, because the exe has no console.</p>
+          <p>Clean-room implementation: only factual key mappings are reused. No logos, names, marketing copy or proprietary assets of any other app are shipped.</p>
+        </div>
+      </div>
+
+      <div class="final-cta rv">
+        <h2>Your shortcuts, one hold away.</h2>
+        <p>Free, open source, and quiet until the moment you need it. Your caret will never know it was there.</p>
+        <div class="hero-ctas">
+          <a class="btn btn-primary" href="https://github.com/its-jani/shortcut-sheet/releases" target="_blank" rel="noopener"><svg aria-hidden="true"><use href="#i-download"/></svg>Download v0.4.0 for Windows</a>
+          <a class="btn btn-ghost" href="https://github.com/its-jani/shortcut-sheet/issues" target="_blank" rel="noopener"><svg aria-hidden="true"><use href="#i-github"/></svg>Report an issue</a>
+        </div>
+        <div class="final-keys" aria-hidden="true">
+          <span class="cap word">Ctrl</span><span class="plus">hold ~1.5 s</span><span class="cap word">Win</span><span class="plus">+</span><span class="cap word">Alt</span><span class="plus">instant</span>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="col">
+    <div class="foot-grid">
+      <div class="foot-brand">
+        <a class="brand" href="#top"><span class="brand-cap">S</span> shortcut-sheet</a>
+        <p>Hold a key, see the shortcuts for the app you are in, and fire one without leaving it. Written fresh in pure Rust.</p>
+        <span class="mit-badge"><b>MIT</b> open source · v0.4.0</span>
+      </div>
+      <div class="foot-links">
+        <div>
+          <h5>Project</h5>
+          <ul>
+            <li><a href="https://github.com/its-jani/shortcut-sheet" target="_blank" rel="noopener">Repository</a></li>
+            <li><a href="https://github.com/its-jani/shortcut-sheet/releases" target="_blank" rel="noopener">Releases</a></li>
+            <li><a href="https://github.com/its-jani/shortcut-sheet/issues" target="_blank" rel="noopener">Issues</a></li>
+          </ul>
+        </div>
+        <div>
+          <h5>On this page</h5>
+          <ul>
+            <li><a href="#summon">Trigger lab</a></li>
+            <li><a href="#focus">Focus hand-back</a></li>
+            <li><a href="#numbers">Benchmarks</a></li>
+            <li><a href="#install">Install</a></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+    <div class="foot-base">
+      <span>eframe 0.37 · egui 0.37 · windows 0.62 · serde · tracing</span>
+      <span>no network · no telemetry · local files only</span>
+    </div>
+  </div>
+</footer>
+
+<button type="button" class="hold-hint" id="holdHint" aria-label="Press and hold, or hold the Ctrl key, to summon the overlay">
+  <span class="hh-ring"><svg viewBox="0 0 26 26" aria-hidden="true"><circle class="tr" cx="13" cy="13" r="11"/><circle class="fl" id="hhRing" cx="13" cy="13" r="11"/></svg><span class="cap">Ctrl</span></span>
+  <span class="hh-label">hold Ctrl anywhere</span>
+</button>
+
+<div class="global-mount" id="globalMount" aria-hidden="true">
+  <div class="scrim" id="globalScrim"></div>
+  <div class="ov-hint">release Ctrl to dismiss · Enter fires · Esc closes</div>
+</div>
+
+<div class="toasts" id="toasts" aria-live="polite"></div>
+
+<script src="assets/data.js"></script>
+<script src="assets/site.js"></script>
+</body>
+</html>

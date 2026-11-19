@@ -33,3 +33,7 @@ replica/package/
 replica/appdata/
 replica/screens/demo.mp4
 *.mp4
+
+# Local landing-page verification harness (playwright-core + headless Chrome shots),
+# used to test docs/ end to end. Tooling only, never part of the shipped site.
+tmp-verify/
