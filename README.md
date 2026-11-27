@@ -1,4 +1,4 @@
-# shortcut-sheet
+#  shortcut-sheet
 
 **Hold a key, see the shortcuts for the app you are in — and fire one without leaving it.**
 
