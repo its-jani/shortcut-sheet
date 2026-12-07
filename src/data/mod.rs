@@ -15,16 +15,19 @@ pub use key::Combo;
 /// One command and the chord that fires it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Shortcut {
-    pub command: String,
+    /// Boxed strings and a boxed alias slice: this struct is the one field repeated thousands
+    /// of times, and each `String`/`Vec` header is one word wider than it needs to be once the
+    /// dataset is loaded and no longer grows (BUG-006).
+    pub command: Box<str>,
     /// Human-written chord, e.g. `"Ctrl+Shift+P"`. Parsed at load, never at paint time.
     /// Optional so a tombstone can be written as `{ "command": "...", "removed": true }`.
     #[serde(default)]
-    pub keys: String,
+    pub keys: Box<str>,
     /// Other names the same command goes by, matched by the search the way `command` is.
     /// "Developer tools" and "Inspect element" are one command with two names, and which one
     /// a user types depends on what they were taught - so both have to find it.
     #[serde(default)]
-    pub aliases: Vec<String>,
+    pub aliases: Box<[String]>,
     /// Tombstone: a user file can delete a built-in entry instead of shadowing it.
     #[serde(default)]
     pub removed: bool,
@@ -40,8 +43,12 @@ impl Shortcut {
     /// The search scores all of them and keeps the best, because one command really does have
     /// two names - "Developer tools" is what the menu calls it and "inspect element" is what
     /// the person who taught you called it. Only the first is drawn; the rest are for finding.
+    ///
+    /// Allocating, and therefore test-only: [`crate::ui::shortcut_score`] is the production
+    /// path and reads the same names without a `Vec`.
+    #[allow(dead_code)]
     pub fn names(&self) -> Vec<&str> {
-        let mut names = vec![self.command.as_str()];
+        let mut names = vec![self.command.as_ref()];
         names.extend(self.aliases.iter().map(|a| a.as_str()));
         names
     }
@@ -408,7 +415,7 @@ pub enum Shelf {
 /// Everything the app knows, merged and indexed.
 pub struct Catalog {
     pub apps: Vec<AppProfile>,
-    by_exe: HashMap<String, Shelf>,
+    by_exe: HashMap<Box<str>, Shelf>,
     pub settings: Settings,
     /// The words the interface says, read by the overlay on every frame it paints.
     pub strings: Strings,
@@ -477,17 +484,32 @@ impl Catalog {
             }
         }
 
+        // The merge is over: shrink every Vec the loader grew, so the resident copy carries
+        // no spare capacity for the rest of the session (BUG-006).
+        for app in &mut apps {
+            app.exe.shrink_to_fit();
+            app.collections.shrink_to_fit();
+            for col in &mut app.collections {
+                col.shortcuts.shrink_to_fit();
+            }
+        }
+
         // One namespace, two shelves: `no_exe_is_claimed_twice` is the test that keeps
         // "which app is this window" from ever having two answers.
-        let mut by_exe = HashMap::new();
+        let mut by_exe: HashMap<Box<str>, Shelf> = HashMap::new();
         for (i, app) in apps.iter().enumerate() {
             for exe in &app.exe {
-                by_exe.insert(exe.to_ascii_lowercase(), Shelf::Profile(i));
+                by_exe.insert(exe.to_ascii_lowercase().into_boxed_str(), Shelf::Profile(i));
             }
+        }
+        for known in &mut doc.known_apps {
+            known.exe.shrink_to_fit();
         }
         for (i, known) in doc.known_apps.iter().enumerate() {
             for exe in &known.exe {
-                by_exe.entry(exe.to_ascii_lowercase()).or_insert(Shelf::Roster(i));
+                by_exe
+                    .entry(exe.to_ascii_lowercase().into_boxed_str())
+                    .or_insert(Shelf::Roster(i));
             }
         }
 
@@ -518,7 +540,8 @@ impl Catalog {
     /// different answer from "we have never heard of this app", and only the second one
     /// should leave the overlay off entirely.
     pub fn locate(&self, exe: &str) -> Option<Shelf> {
-        self.by_exe.get(&exe.to_ascii_lowercase()).copied()
+        let exe = exe.to_ascii_lowercase();
+        self.by_exe.get(exe.as_str()).copied()
     }
 
     /// The roster entry for a process name we recognise but have no rows for.
@@ -1099,7 +1122,7 @@ mod tests {
         let s = Shortcut {
             command: "Developer tools".into(),
             keys: "Ctrl+Shift+I".into(),
-            aliases: vec!["inspect element".into(), "devtools".into()],
+            aliases: vec!["inspect element".into(), "devtools".into()].into(),
             removed: false,
         };
         assert_eq!(s.names(), vec!["Developer tools", "inspect element", "devtools"]);
@@ -1107,7 +1130,7 @@ mod tests {
         let bare = Shortcut {
             command: "Copy".into(),
             keys: "Ctrl+C".into(),
-            aliases: vec![],
+            aliases: Vec::new().into(),
             removed: false,
         };
         assert_eq!(bare.names(), vec!["Copy"]);
@@ -1129,7 +1152,7 @@ mod tests {
         for s in with_aliases {
             for alias in &s.aliases {
                 assert!(!alias.trim().is_empty(), "'{}' has a blank alias", s.command);
-                assert_ne!(alias, &s.command, "'{}' lists itself as an alias", s.command);
+                assert_ne!(alias.as_str(), s.command.as_ref(), "'{}' lists itself as an alias", s.command);
             }
         }
     }
@@ -1178,7 +1201,11 @@ mod tests {
         let reloaded = Catalog::load(&dir).unwrap();
         assert!(
             reloaded.learning(&app, &collection).is_mastered(&command)
-                || reloaded.learning(&app, &collection).learnt.contains(&command),
+                || reloaded
+                    .learning(&app, &collection)
+                    .learnt
+                    .iter()
+                    .any(|c| c.as_str() == command.as_ref()),
             "progress written by record_learnt did not come back"
         );
         assert!(
@@ -1236,8 +1263,8 @@ mod tests {
             .app(app)?
             .all_shortcuts()
             .filter(|s| !s.removed)
-            .find(|s| s.command == command)
-            .map(|s| s.keys.clone())
+            .find(|s| s.command.as_ref() == command)
+            .map(|s| s.keys.to_string())
     }
 
     #[test]
@@ -1296,7 +1323,7 @@ mod tests {
         assert!(
             crate::detect::visible_rows(app)
                 .into_iter()
-                .all(|(ci, si)| app.collections[ci].shortcuts[si].command != "Open file"),
+                .all(|(ci, si)| app.collections[ci].shortcuts[si].command.as_ref() != "Open file"),
             "the overlay would still show a removed shortcut"
         );
         let _ = std::fs::remove_dir_all(&dir);
@@ -1317,8 +1344,8 @@ mod tests {
         let app = c.app("Visual Studio Code").unwrap();
         let hits: Vec<&str> = app
             .all_shortcuts()
-            .filter(|s| !s.removed && s.command == "Zoom in")
-            .map(|s| s.keys.as_str())
+            .filter(|s| !s.removed && s.command.as_ref() == "Zoom in")
+            .map(|s| s.keys.as_ref())
             .collect();
         assert_eq!(hits, vec!["Ctrl+Equals"], "the last write should win, and only once");
     }

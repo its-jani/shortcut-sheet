@@ -44,10 +44,12 @@ pub fn resolve(catalog: &Catalog, exe: Option<&str>) -> Context {
     Context::Unsupported(Some(exe))
 }
 
-/// Flatten a profile into (collection index, shortcut index) pairs, skipping tombstones. The
-/// overlay and the hub both list rows through this, so a removed shortcut cannot leak into one
-/// of them. Indices rather than names: the search needs the row itself to read its aliases, and
-/// cloning every command name in the profile to filter it is work the show path should not do.
+/// Flatten a profile into (collection index, shortcut index) pairs, skipping tombstones. Tests
+/// and the hub list rows through this, so a removed shortcut cannot leak into either. Indices
+/// rather than names: the search needs the row itself to read its aliases, and cloning every
+/// command name in the profile to filter it is work the show path should not do. The overlay
+/// ranks the profile directly, so it does not build this list on every keystroke.
+#[allow(dead_code)]
 pub fn visible_rows(app: &AppProfile) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
     for (ci, col) in app.collections.iter().enumerate() {

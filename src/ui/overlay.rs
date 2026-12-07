@@ -7,9 +7,8 @@
 use egui::{Align, Color32, Layout, Pos2, Rect, ScrollArea, Sense, Stroke, Ui, Vec2};
 
 use crate::data::key::Key;
-use crate::data::{AppProfile, Catalog, Combo, Strings};
-use crate::detect;
-use crate::ui::{font, hover_fill, keycap, keycap_width, radius, rank, size, Palette, SearchRow};
+use crate::data::{AppProfile, Catalog, Combo, Shortcut, Strings};
+use crate::ui::{font, hover_fill, keycap, keycap_width, radius, rank, size, Palette};
 
 /// A name column narrower than this is not worth reading, so the chord is elided instead.
 const MIN_NAME_WIDTH: f32 = 96.0;
@@ -39,23 +38,16 @@ pub enum Action {
     GiveUpFocus,
 }
 
-/// One resolved row, ready to draw. The collection name is carried on the row rather than
-/// looked up through the profile, because a roster app has no profile to look anything up in
-/// and the panel still has to paint.
-struct Row {
-    collection: usize,
-    collection_name: String,
-    shortcut: usize,
-    name: String,
-    keys: String,
-}
-
 #[derive(Default)]
 pub struct Overlay {
     pub app: Option<String>,
     query: String,
     selected: usize,
-    rows: Vec<Row>,
+    /// `(collection, shortcut)` indices, resolved through the profile at paint time. Storing
+    /// indices instead of cloned names is what keeps a keystroke from copying the dataset.
+    rows: Vec<(usize, usize)>,
+    /// Sort scratch for [`rank`], reused so filtering never allocates after warm-up.
+    scored: Vec<(i64, usize, usize)>,
     /// True while the overlay deliberately holds keyboard focus (search in use).
     pub focused: bool,
     /// Set by the key handler, resolved in `list` where the profile is in scope.
@@ -96,19 +88,25 @@ impl Overlay {
         self.rows.len()
     }
 
-    /// The combo for the currently highlighted row, if any.
-    pub fn selected_combo(&self) -> Option<Combo> {
-        let row = self.rows.get(self.selected)?;
-        Combo::parse(&row.keys).ok()
+    /// The combo for the currently highlighted row, if any, for callers that only have the
+    /// catalog. The in-frame path goes through `combo_at` with the profile it already has.
+    #[allow(dead_code)]
+    pub fn selected_combo(&self, catalog: &Catalog) -> Option<Combo> {
+        self.combo_at(catalog.app(self.app.as_deref()?))
+    }
+
+    fn combo_at(&self, app: Option<&AppProfile>) -> Option<Combo> {
+        let &(ci, si) = self.rows.get(self.selected)?;
+        Combo::parse(&app?.collections.get(ci)?.shortcuts.get(si)?.keys).ok()
     }
 
     /// The highlighted row as (collection, command), for the progress record written when
     /// a shortcut is fired.
     pub fn selected_entry(&self, catalog: &Catalog) -> Option<(String, String)> {
         let app = catalog.app(self.app.as_deref()?)?;
-        let row = self.rows.get(self.selected)?;
-        let col = &app.collections[row.collection];
-        Some((col.name.clone(), col.shortcuts[row.shortcut].command.clone()))
+        let &(ci, si) = self.rows.get(self.selected)?;
+        let col = &app.collections[ci];
+        Some((col.name.clone(), col.shortcuts[si].command.to_string()))
     }
 
     pub fn move_selection(&mut self, delta: i32) {
@@ -122,30 +120,7 @@ impl Overlay {
 
     /// Re-rank the profile's rows against the current query, aliases included.
     fn rebuild(&mut self, app: &AppProfile) {
-        let items: Vec<SearchRow> = detect::visible_rows(app)
-            .into_iter()
-            .map(|(ci, si)| SearchRow {
-                names: app.collections[ci].shortcuts[si].names(),
-                collection: ci,
-                shortcut: si,
-            })
-            .collect();
-
-        let order = rank(&items, &self.query);
-        self.rows = order
-            .into_iter()
-            .map(|(ci, si)| {
-                let s = &app.collections[ci].shortcuts[si];
-                Row {
-                    collection: ci,
-                    collection_name: app.collections[ci].name.clone(),
-                    shortcut: si,
-                    name: s.command.clone(),
-                    keys: s.keys.clone(),
-                }
-            })
-            .collect();
-
+        rank(app, &self.query, &mut self.scored, &mut self.rows);
         if self.selected >= self.rows.len() {
             self.selected = self.rows.len().saturating_sub(1);
         }
@@ -198,7 +173,7 @@ impl Overlay {
             self.title_bar(ui, p, &name, &mut action);
             self.search_bar(ui, p, s, &mut action);
             ui.add_space(size::SECTION_GAP - 4.0);
-            self.list(ui, p, s, &mut action, max_rows);
+            self.list(ui, p, s, app, &mut action, max_rows);
         });
 
         // Re-filter only when the text actually changed, so we do not rebuild every frame.
@@ -319,7 +294,15 @@ impl Overlay {
         );
     }
 
-    fn list(&mut self, ui: &mut Ui, p: &Palette, s: &Strings, action: &mut Action, max_rows: usize) {
+    fn list(
+        &mut self,
+        ui: &mut Ui,
+        p: &Palette,
+        s: &Strings,
+        app: Option<&AppProfile>,
+        action: &mut Action,
+        max_rows: usize,
+    ) {
         let hover = hover_fill(p);
 
         ScrollArea::vertical()
@@ -353,10 +336,14 @@ impl Overlay {
                     return;
                 }
 
+                let Some(app) = app else {
+                    self.rows = rows;
+                    return;
+                };
                 let mut last_collection: Option<usize> = None;
-                for (idx, row) in rows.iter().enumerate() {
-                    if Some(row.collection) != last_collection {
-                        last_collection = Some(row.collection);
+                for (idx, &(ci, si)) in rows.iter().enumerate() {
+                    if Some(ci) != last_collection {
+                        last_collection = Some(ci);
                         ui.add_space(if idx == 0 { 0.0 } else { size::SECTION_GAP });
                         // Painted, not laid out: a section header is static text, and asking
                         // egui to reserve the measured 25 px band is the whole requirement.
@@ -367,19 +354,19 @@ impl Overlay {
                         ui.painter().text(
                             Pos2::new(header.min.x, header.center().y),
                             egui::Align2::LEFT_CENTER,
-                            &row.collection_name,
+                            &app.collections[ci].name,
                             font::header(),
                             p.text_secondary,
                         );
                     }
-                    self.draw_row(ui, p, hover, row, idx, action);
+                    self.draw_row(ui, p, hover, &app.collections[ci].shortcuts[si], idx, action);
                 }
                 self.rows = rows;
             });
 
         if self.pending_enter {
             self.pending_enter = false;
-            if let Some(c) = self.selected_combo() {
+            if let Some(c) = self.combo_at(app) {
                 *action = Action::Fire(c);
             }
         }
@@ -390,7 +377,7 @@ impl Overlay {
         ui: &mut Ui,
         p: &Palette,
         hover: Color32,
-        row: &Row,
+        shortcut: &Shortcut,
         idx: usize,
         action: &mut Action,
     ) {
@@ -407,7 +394,7 @@ impl Overlay {
             ui.painter().rect_filled(rect.shrink(1.0), radius::ROW, hover);
         }
 
-        let combo = Combo::parse(&row.keys).ok();
+        let combo = Combo::parse(&shortcut.keys).ok();
         let avail = (rect.width() - 8.0 - MIN_NAME_WIDTH).max(keycap_width("…"));
         let (shown, key_w) = match &combo {
             Some(c) => fit_keycaps(&c.0, avail),
@@ -425,7 +412,7 @@ impl Overlay {
             |ui| {
                 ui.add(
                     egui::Label::new(
-                        egui::RichText::new(&row.name)
+                        egui::RichText::new(shortcut.command.as_ref())
                             .font(font::command())
                             .color(p.text_primary),
                     )
@@ -458,7 +445,7 @@ impl Overlay {
             self.selected = idx;
         }
         if resp.clicked() {
-            if let Some(c) = Combo::parse(&row.keys).ok() {
+            if let Some(c) = Combo::parse(&shortcut.keys).ok() {
                 *action = Action::Fire(c);
             }
         }
@@ -531,6 +518,15 @@ mod tests {
         Catalog::load(&dir).expect("builtin catalog")
     }
 
+    /// `(collection name, command, keys)` for the row at `index`.
+    fn shown<'a>(o: &Overlay, c: &'a Catalog, index: usize) -> (&'a str, &'a str, &'a str) {
+        let app = c.app(o.app.as_deref().expect("the panel names an app")).expect("a profile");
+        let (ci, si) = o.rows[index];
+        let col = &app.collections[ci];
+        let s = &col.shortcuts[si];
+        (col.name.as_str(), s.command.as_ref(), s.keys.as_ref())
+    }
+
     #[test]
     fn a_chord_that_fits_keeps_every_cap() {
         let c = Combo::parse("Ctrl+B").expect("a plain chord");
@@ -569,7 +565,7 @@ mod tests {
         assert!(o.row_count() > 10, "Chrome ships rows, got {}", o.row_count());
         assert_eq!(o.selected, 0);
         assert!(!o.focused, "a sheet summoned by a key does not grab the caret");
-        assert!(o.selected_combo().is_some(), "the first row is fireable");
+        assert!(o.selected_combo(&c).is_some(), "the first row is fireable");
     }
 
     /// The roster's whole purpose in the view layer: a window we recognise gets a named panel
@@ -582,7 +578,7 @@ mod tests {
         o.open(&c, "Slack");
         assert_eq!(o.app.as_deref(), Some("Slack"), "the title bar has to say which app this is");
         assert_eq!(o.row_count(), 0);
-        assert!(o.selected_combo().is_none(), "an empty panel must not fire anything");
+        assert!(o.selected_combo(&c).is_none(), "an empty panel must not fire anything");
         assert!(o.selected_entry(&c).is_none(), "and must not record progress against nothing");
     }
 
@@ -598,9 +594,11 @@ mod tests {
         o.rebuild(c.app("Google Chrome").unwrap());
 
         assert_eq!(o.row_count(), 1, "one row answers to that name, out of {all}");
-        assert_eq!(o.rows[0].name, "Developer tools", "the row drawn is the command's own name");
-        assert_eq!(o.rows[0].collection_name, "Page and address");
-        assert_eq!(o.selected_combo().map(|x| x.to_string()), Some("Ctrl+Shift+I".into()));
+        let (collection, command, keys) = shown(&o, &c, 0);
+        assert_eq!(command, "Developer tools", "the row drawn is the command's own name");
+        assert_eq!(collection, "Page and address");
+        assert_eq!(keys, "Ctrl+Shift+I");
+        assert_eq!(o.selected_combo(&c).map(|x| x.to_string()), Some("Ctrl+Shift+I".into()));
     }
 
     #[test]
@@ -611,11 +609,11 @@ mod tests {
 
         o.query = "palette".into();
         o.rebuild(c.app("Visual Studio Code").unwrap());
-        assert_eq!(o.rows[0].name, "Command palette", "the label finds it");
+        assert_eq!(shown(&o, &c, 0).1, "Command palette", "the label finds it");
 
         o.query = "show commands".into();
         o.rebuild(c.app("Visual Studio Code").unwrap());
-        assert_eq!(o.rows[0].name, "Command palette", "and so does the alias");
+        assert_eq!(shown(&o, &c, 0).1, "Command palette", "and so does the alias");
     }
 
     #[test]
@@ -642,17 +640,17 @@ mod tests {
         o.open(&c, "Google Chrome");
         o.focused = true;
 
-        let before = o.selected_combo();
+        let before = o.selected_combo(&c);
         o.move_selection(3);
-        let after = o.selected_combo();
+        let after = o.selected_combo(&c);
         assert_ne!(before, after, "the arrows have to change what Enter fires");
 
-        let row = &o.rows[o.selected];
-        let expected = Combo::parse(&row.keys).ok().map(|x| x.to_string());
+        let (collection_name, command_name, keys) = shown(&o, &c, o.selected);
+        let expected = Combo::parse(keys).ok().map(|x| x.to_string());
         assert_eq!(after.map(|x| x.to_string()), expected, "Enter fires the highlighted row");
         let (collection, command) = o.selected_entry(&c).expect("the highlighted row is real");
-        assert_eq!(command, row.name, "the row recorded as learnt is the row highlighted");
-        assert_eq!(collection, row.collection_name);
+        assert_eq!(command, command_name, "the row recorded as learnt is the row highlighted");
+        assert_eq!(collection, collection_name);
     }
 
     #[test]
@@ -663,7 +661,7 @@ mod tests {
         let last = o.row_count() - 1;
         o.move_selection(1000);
         assert_eq!(o.selected, last, "a hundred downs still leaves a row highlighted");
-        assert!(o.selected_combo().is_some(), "and Enter still has something to fire");
+        assert!(o.selected_combo(&c).is_some(), "and Enter still has something to fire");
         o.move_selection(-1000);
         assert_eq!(o.selected, 0);
     }
@@ -679,7 +677,7 @@ mod tests {
         o.query = "zoom".into();
         o.rebuild(c.app("Google Chrome").unwrap());
         assert!(o.selected < o.row_count(), "selected {} of {}", o.selected, o.row_count());
-        assert!(o.selected_combo().is_some());
+        assert!(o.selected_combo(&c).is_some());
     }
 
     #[test]
@@ -708,7 +706,7 @@ mod tests {
     fn nothing_can_be_fired_when_the_panel_is_closed() {
         let c = catalog();
         let mut o = Overlay::default();
-        assert_eq!(o.selected_combo(), None, "no app, no combo");
+        assert_eq!(o.selected_combo(&c), None, "no app, no combo");
         assert!(o.selected_entry(&c).is_none());
         o.move_selection(4);
         assert_eq!(o.selected, 0, "arrows on an empty list do nothing");

@@ -124,6 +124,13 @@ move. With the panel painted the process reads 114.5 MB working set / 70.0 MB pr
 118.4 MB / 70.5 MB this report first quoted, and the idle figure is unchanged at 103 MB / 64 MB. The
 repaint loop was CPU and battery, not working set; the floor belongs to the GL surface.
 
+Allocation amendment: the per-keystroke search clones are gone - `search_score` folds in place,
+ranking reuses caller-owned buffers, the overlay stores row indices instead of copied names,
+`Shortcut` carries `Box<str>`/`Box<[String]>`, and the loader shrinks its `Vec`s. That removes
+work from the filter path; it does not move the GL floor. `mem.ps1` (10 s idle, release) read
+**105.8 MB working set / 65.3 MB private before** and **105.5 MB / 66.1 MB after**. Status stays
+open for the reason above: the budget is missed by the renderer, not by the dataset.
+
 ### BUG-007: the overlay repaints at ~55 fps while it is open
 
 - Severity: S3 - battery and fan noise for a lookup that lasts two seconds
