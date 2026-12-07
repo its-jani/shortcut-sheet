@@ -52,6 +52,9 @@ pub struct Sheet {
     /// The context only exists from the first frame on, and only the first hand-over matters.
     wake_bound: bool,
     fade: Option<Fade>,
+    /// The row count the current window height was sized for, so a filter that changes the
+    /// list can resize the panel once instead of every frame.
+    panel_rows: usize,
     stats: Stats,
 }
 
@@ -122,6 +125,7 @@ impl Sheet {
             wake_bound: false,
             stats: Stats::default(),
             fade: None,
+            panel_rows: 0,
         }
     }
 
@@ -211,10 +215,18 @@ impl Sheet {
         }
     }
 
+    /// The rows the panel is tall enough for: the filter result, capped by `max_rows`, never
+    /// zero (the empty state still needs a row's worth of surface).
+    fn visible_panel_rows(&self) -> usize {
+        self.overlay
+            .row_count()
+            .min(self.catalog.settings.max_rows())
+            .max(1)
+    }
+
     /// The panel height the current rows earn, capped by the overlay's max height and max_rows.
     fn panel_size(&self) -> egui::Vec2 {
-        let max_rows = self.catalog.settings.max_rows() as f32;
-        let visible = (self.overlay.row_count() as f32).clamp(1.0, max_rows);
+        let visible = self.visible_panel_rows() as f32;
         let chrome = uitok::size::TITLE_BAR_HEIGHT
             + uitok::size::SEARCH_HEIGHT
             + uitok::size::PADDING * 2.0
@@ -301,12 +313,26 @@ impl Sheet {
         ctx.request_repaint();
     }
 
+    /// Follow the filter: a search that leaves three rows should leave a three-row panel.
+    /// Only the size is sent, so the window keeps its top-left corner and grows or shrinks
+    /// downward - re-centring it on every keystroke would make the panel wander under the
+    /// user's eyes (BUG-013).
+    fn sync_panel_height(&mut self, ctx: &egui::Context) {
+        let rows = self.visible_panel_rows();
+        if rows == self.panel_rows {
+            return;
+        }
+        ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(self.panel_size()));
+        self.panel_rows = rows;
+    }
+
     /// Size and place the panel, then show it without taking the caret. This is the whole
     /// show path in one place, so the peek mode below exercises the production code rather
     /// than a copy of it.
     fn show_at(&mut self, ctx: &egui::Context, panel: egui::Vec2, pos: egui::Pos2) {
         ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(panel));
         ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(pos));
+        self.panel_rows = self.visible_panel_rows();
         // Alpha is set before the window is made visible, so the first painted frame is
         // already transparent instead of popping in at full opacity.
         self.begin_show_fade(ctx);
@@ -682,6 +708,12 @@ impl eframe::App for Sheet {
             &flags,
             self.catalog.settings.max_rows(),
         );
+        // A filter is a view, not a deletion: when it changes how many rows there are, the
+        // window follows. A firing or closing action is already on its way out of sight, so
+        // it does not get a resize on the way.
+        if matches!(action, Action::Nothing | Action::WantFocus) {
+            self.sync_panel_height(&ctx);
+        }
         match action {
             Action::Nothing => {}
             Action::Fire(c) => {

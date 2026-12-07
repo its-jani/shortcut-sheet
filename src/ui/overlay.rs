@@ -6,9 +6,13 @@
 
 use egui::{Align, Color32, Layout, Pos2, Rect, ScrollArea, Sense, Stroke, Ui, Vec2};
 
+use crate::data::key::Key;
 use crate::data::{AppProfile, Catalog, Combo, Strings};
 use crate::detect;
 use crate::ui::{font, hover_fill, keycap, keycap_width, radius, rank, size, Palette, SearchRow};
+
+/// A name column narrower than this is not worth reading, so the chord is elided instead.
+const MIN_NAME_WIDTH: f32 = 96.0;
 
 fn list_max_height(max_rows: usize) -> f32 {
     let rows = max_rows.clamp(3, 25) as f32;
@@ -403,7 +407,12 @@ impl Overlay {
             ui.painter().rect_filled(rect.shrink(1.0), radius::ROW, hover);
         }
 
-        let key_w = estimate_keycaps_width(&row.keys);
+        let combo = Combo::parse(&row.keys).ok();
+        let avail = (rect.width() - 8.0 - MIN_NAME_WIDTH).max(keycap_width("…"));
+        let (shown, key_w) = match &combo {
+            Some(c) => fit_keycaps(&c.0, avail),
+            None => (0, 0.0),
+        };
         let (name_rect, key_rect) = crate::ui::split_row(rect, key_w);
 
         // tokens.json overlay_row: "command name left, keycap cluster right". An explicit
@@ -425,16 +434,21 @@ impl Overlay {
             },
         );
 
-        let combo = Combo::parse(&row.keys).ok();
         if let Some(c) = combo {
+            let elided = shown < c.0.len();
             ui.scope_builder(
                 egui::UiBuilder::new()
                     .max_rect(key_rect)
                     .layout(Layout::right_to_left(Align::Center)),
                 |ui| {
                     ui.spacing_mut().item_spacing.x = size::KEYCAP_GAP;
-                    for k in c.0.iter().rev() {
+                    for k in c.0.iter().rev().take(shown) {
                         keycap(ui, &k.label(), p, k.is_modifier());
+                    }
+                    if elided {
+                        // The dropped caps are the leftmost ones; the ellipsis stands in for
+                        // them without letting the cluster run under the command name.
+                        keycap(ui, "…", p, false);
                     }
                 },
             );
@@ -474,14 +488,36 @@ fn draw_magnifier(painter: &egui::Painter, center: Pos2, radius_px: f32, color: 
     );
 }
 
-/// Cheap width model so the name column truncates before the keycaps are drawn - from the
-/// measured chip, not from a guess about the font.
-fn estimate_keycaps_width(keys: &str) -> f32 {
-    let Ok(c) = Combo::parse(keys) else { return keycap_width("Ctrl") };
-    c.0.iter()
+/// How many trailing keycaps fit in `avail`, and how wide that cluster is.
+///
+/// The chord as written may be wider than the row: a five-key chord of long labels cannot
+/// share 360 px with a readable command name. Dropping caps from the left keeps the final key
+/// (the one that identifies the shortcut), and a leading ellipsis chip says something is
+/// missing. Returns `(shown, width)`, where `shown < keys.len()` means "the cluster carries an
+/// ellipsis" and `width` already includes it.
+fn fit_keycaps(keys: &[Key], avail: f32) -> (usize, f32) {
+    if keys.is_empty() {
+        return (0, 0.0);
+    }
+    let total = keys
+        .iter()
         .map(|k| keycap_width(&k.label()))
         .sum::<f32>()
-        + size::KEYCAP_GAP * c.0.len().saturating_sub(1) as f32
+        + size::KEYCAP_GAP * (keys.len() - 1) as f32;
+    if total <= avail {
+        return (keys.len(), total);
+    }
+    let mut width = keycap_width("…");
+    let mut shown = 0;
+    for k in keys.iter().rev() {
+        let w = keycap_width(&k.label());
+        if width + size::KEYCAP_GAP + w > avail {
+            break;
+        }
+        width += size::KEYCAP_GAP + w;
+        shown += 1;
+    }
+    (shown, width)
 }
 
 #[cfg(test)]
@@ -493,6 +529,35 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("ss-overlay-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         Catalog::load(&dir).expect("builtin catalog")
+    }
+
+    #[test]
+    fn a_chord_that_fits_keeps_every_cap() {
+        let c = Combo::parse("Ctrl+B").expect("a plain chord");
+        let (shown, width) = fit_keycaps(&c.0, 10_000.0);
+        assert_eq!(shown, c.0.len());
+        let expected = c
+            .0
+            .iter()
+            .map(|k| keycap_width(&k.label()))
+            .sum::<f32>()
+            + size::KEYCAP_GAP * (c.0.len() - 1) as f32;
+        assert_eq!(width, expected);
+    }
+
+    #[test]
+    fn a_chord_too_wide_for_the_row_elides_its_left_caps() {
+        let c = Combo::parse("Ctrl+Shift+Alt+Win+PrintScreen").expect("a long chord");
+        let avail = 120.0;
+        let (shown, width) = fit_keycaps(&c.0, avail);
+        assert!(shown < c.0.len(), "shown {shown} of {}", c.0.len());
+        assert!(width <= avail, "the cluster is still {width} wide");
+        assert!(width >= keycap_width("…"));
+    }
+
+    #[test]
+    fn an_empty_chord_takes_no_room() {
+        assert_eq!(fit_keycaps(&[], 100.0), (0, 0.0));
     }
 
     #[test]

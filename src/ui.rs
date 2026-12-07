@@ -323,8 +323,11 @@ pub fn search_score(haystack: &str, needle: &str) -> Option<i64> {
         return Some(0);
     }
     let h = haystack.to_lowercase();
-    let n = needle.to_lowercase();
-    let n = n.replace(' ', "");
+    let n: String = needle
+        .to_lowercase()
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect();
     if n.is_empty() {
         return Some(0);
     }
@@ -350,6 +353,7 @@ pub fn search_score(haystack: &str, needle: &str) -> Option<i64> {
     let mut hits = 0usize;
     let mut gaps = 0usize;
     let mut since_last = 0usize;
+    let n_chars = n.chars().count();
     for want in n.chars() {
         let mut found = false;
         for tried in &mut it {
@@ -366,7 +370,7 @@ pub fn search_score(haystack: &str, needle: &str) -> Option<i64> {
             return None;
         }
     }
-    if hits == n.len() {
+    if hits == n_chars {
         Some(100_000 - gaps as i64 - compact.len() as i64)
     } else {
         None
@@ -443,9 +447,9 @@ pub fn letter_avatar(ui: &mut Ui, name: &str, p: &Palette, side: f32) {
 /// Clip helper used by the row renderer so long command names ellipsize and keycaps
 /// never do (tokens.json -> component.overlay_row.truncate).
 pub fn split_row(row: Rect, keycaps_width: f32) -> (Rect, Rect) {
-    let name_right = row.max.x - keycaps_width - 8.0;
+    let name_right = (row.max.x - keycaps_width - 8.0).max(row.min.x);
     (
-        Rect::from_min_max(row.min, Pos2::new(name_right.max(row.min.x), row.max.y)),
+        Rect::from_min_max(row.min, Pos2::new(name_right, row.max.y)),
         Rect::from_min_max(Pos2::new(name_right, row.min.y), row.max),
     )
 }
@@ -490,6 +494,45 @@ mod tests {
     #[test]
     fn non_matching_query_returns_none() {
         assert!(search_score("Copy", "xyz").is_none());
+    }
+
+    #[test]
+    fn punctuation_queries_are_ordinary_text_not_a_crash() {
+        // What the user types into the box: a chord, a slash, a question mark. None of it
+        // matches a command name, and none of it may panic or match everything.
+        for q in ["Ctrl++", "/", "?", "Ctrl+Shift+", "++"] {
+            assert_eq!(search_score("Copy", q), None, "query {q:?}");
+        }
+        assert_eq!(search_score("Ctrl++", "ctrl++"), Some(1_000_000 - 6));
+    }
+
+    #[test]
+    fn whitespace_only_queries_are_the_empty_query() {
+        assert_eq!(search_score("Copy", "   "), Some(0));
+        assert_eq!(search_score("Copy", "\t\n"), Some(0));
+    }
+
+    #[test]
+    fn a_unicode_subsequence_is_counted_in_characters_not_bytes() {
+        // `é` is two bytes: comparing the hit count against byte length rejected a real
+        // subsequence match and made the row vanish.
+        assert!(search_score("Café", "cé").is_some());
+    }
+
+    #[test]
+    fn rank_with_punctuation_or_spaces_leaves_the_list_sane() {
+        let items = vec![row(&["Copy"], 0, 0), row(&["Paste"], 0, 1)];
+        assert!(rank(&items, "?").is_empty());
+        assert_eq!(rank(&items, "  "), vec![(0, 0), (0, 1)]);
+    }
+
+    #[test]
+    fn split_row_never_hands_back_an_inverted_rectangle() {
+        // A chord wider than the row used to push the name rectangle past its own left edge.
+        let row = Rect::from_min_max(Pos2::new(10.0, 0.0), Pos2::new(346.0, 32.0));
+        let (name, keys) = split_row(row, 10_000.0);
+        assert!(name.width() >= 0.0, "name rect {:?}", name);
+        assert!(keys.min.x >= row.min.x, "keycaps start outside the row: {:?}", keys);
     }
 
     /// The rows the tests talk about, in the shape `Shortcut::names` produces: name first,
