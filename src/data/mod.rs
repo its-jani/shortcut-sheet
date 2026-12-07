@@ -167,7 +167,8 @@ pub struct Settings {
     /// together rather than firing one into an app. Any key or keys will do; two of them is
     /// the minimum, because a one-key instant trigger is a stolen keystroke.
     pub instant_hotkey: String,
-    /// 0.0 - 0.25: how much to fade the overlay background.
+    /// Above zero the panel fades in and out; zero snaps it. The number is the switch, not a
+    /// strength, so the recorded `0.04` keeps the animation on.
     pub fade: f32,
     pub theme: Theme,
     pub run_on_startup: bool,
@@ -192,7 +193,7 @@ impl Default for Settings {
             fade: 0.04,
             theme: Theme::default(),
             run_on_startup: false,
-            max_rows: 40,
+            max_rows: 8,
         }
     }
 }
@@ -200,6 +201,12 @@ impl Default for Settings {
 impl Settings {
     pub fn hold(&self) -> std::time::Duration {
         std::time::Duration::from_millis(self.hold_ms)
+    }
+
+    /// Visible rows cap, clamped to a safe range so a bad config cannot hide the list or
+    /// ask for a window taller than the screen.
+    pub fn max_rows(&self) -> usize {
+        self.max_rows.clamp(3, 25)
     }
 
     /// The key set a hold is measured on, as written. `None` when the mode is off or the
@@ -603,7 +610,9 @@ impl Catalog {
 
     #[allow(dead_code)]
     pub fn save_settings(&self) -> Result<(), StoreError> {
-        Settings::save(&self.dir, &self.settings)
+        Settings::save(&self.dir, &self.settings)?;
+        crate::platform::sync_run_on_startup(self.settings.run_on_startup);
+        Ok(())
     }
 }
 
@@ -1185,6 +1194,15 @@ mod tests {
         let s = Settings::default();
         assert_eq!(s.trigger, "ctrl");
         assert!(s.hold_ms > 300 && s.hold_ms < 2000, "hold_ms {} is not usable", s.hold_ms);
+    }
+
+    #[test]
+    fn max_rows_clamps_to_a_safe_range() {
+        for (raw, want) in [(0, 3), (2, 3), (3, 3), (10, 10), (25, 25), (26, 25), (1000, 25)] {
+            let s = Settings { max_rows: raw, ..Settings::default() };
+            assert_eq!(s.max_rows(), want, "max_rows={raw}");
+        }
+        assert_eq!(Settings::default().max_rows(), 8);
     }
 
     #[test]

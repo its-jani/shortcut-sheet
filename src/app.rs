@@ -51,7 +51,33 @@ pub struct Sheet {
     wake: platform::UiWake,
     /// The context only exists from the first frame on, and only the first hand-over matters.
     wake_bound: bool,
+    fade: Option<Fade>,
     stats: Stats,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Fade {
+    from: f32,
+    to: f32,
+    started: Instant,
+    duration: Duration,
+    hide_on_done: bool,
+}
+
+impl Fade {
+    fn opacity_at(&self, now: Instant) -> f32 {
+        if self.duration.is_zero() {
+            return self.to;
+        }
+        let t = (now.saturating_duration_since(self.started).as_secs_f32()
+            / self.duration.as_secs_f32())
+        .clamp(0.0, 1.0);
+        self.from + (self.to - self.from) * t
+    }
+
+    fn done_at(&self, now: Instant) -> bool {
+        now.saturating_duration_since(self.started) >= self.duration
+    }
 }
 
 #[derive(Debug, Default)]
@@ -95,6 +121,7 @@ impl Sheet {
             wake,
             wake_bound: false,
             stats: Stats::default(),
+            fade: None,
         }
     }
 
@@ -184,14 +211,94 @@ impl Sheet {
         }
     }
 
-    /// The panel height the current rows earn, capped by the overlay's max height.
+    /// The panel height the current rows earn, capped by the overlay's max height and max_rows.
     fn panel_size(&self) -> egui::Vec2 {
+        let max_rows = self.catalog.settings.max_rows() as f32;
+        let visible = (self.overlay.row_count() as f32).clamp(1.0, max_rows);
+        let chrome = uitok::size::TITLE_BAR_HEIGHT
+            + uitok::size::SEARCH_HEIGHT
+            + uitok::size::PADDING * 2.0
+            + uitok::size::SECTION_GAP
+            + 18.0;
+        let rows_h = visible * uitok::size::ROW_HEIGHT + (visible - 1.0).max(0.0) * 3.0;
         egui::vec2(
             uitok::size::OVERLAY_WIDTH,
-            (uitok::size::OVERLAY_MAX_HEIGHT
-                * (self.overlay.row_count() as f32 / 12.0).clamp(0.35, 1.0))
-                .max(180.0),
+            (chrome + rows_h).clamp(180.0, uitok::size::OVERLAY_MAX_HEIGHT),
         )
+    }
+
+    fn fade_enabled(&self) -> bool {
+        self.catalog.settings.fade > 0.0
+    }
+
+    fn begin_show_fade(&mut self, ctx: &egui::Context) {
+        if !self.fade_enabled() {
+            self.fade = None;
+            return;
+        }
+        let now = Instant::now();
+        self.fade = Some(Fade {
+            from: 0.0,
+            to: 1.0,
+            started: now,
+            duration: Duration::from_millis(90),
+            hide_on_done: false,
+        });
+        self.apply_fade(now);
+        ctx.request_repaint();
+    }
+
+    fn begin_hide_fade(&mut self, ctx: &egui::Context) {
+        if !self.fade_enabled() {
+            self.fade = None;
+            self.finish_hide(ctx);
+            return;
+        }
+        let now = Instant::now();
+        let from = self.fade.as_ref().map(|f| f.opacity_at(now)).unwrap_or(1.0);
+        self.fade = Some(Fade {
+            from,
+            to: 0.0,
+            started: now,
+            duration: Duration::from_millis(60),
+            hide_on_done: true,
+        });
+        self.apply_fade(now);
+        ctx.request_repaint();
+    }
+
+    fn apply_fade(&mut self, now: Instant) {
+        self.ensure_hwnd();
+        let opacity = self.fade.as_ref().map(|f| f.opacity_at(now)).unwrap_or(1.0);
+        if let Some(h) = self.hwnd {
+            platform::set_window_alpha(h, opacity);
+        }
+    }
+
+    fn tick_fade(&mut self, ctx: &egui::Context, now: Instant) {
+        let Some(fade) = self.fade else { return };
+        self.apply_fade(now);
+        if fade.done_at(now) {
+            let hide = fade.hide_on_done;
+            self.fade = None;
+            if hide {
+                self.finish_hide(ctx);
+            } else {
+                // Ensure fully opaque and no more fade frames.
+                self.ensure_hwnd();
+                if let Some(h) = self.hwnd {
+                    platform::set_window_alpha(h, 1.0);
+                }
+            }
+        }
+    }
+
+    fn finish_hide(&mut self, ctx: &egui::Context) {
+        self.overlay.close();
+        self.summoned = None;
+        self.fade = None;
+        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+        ctx.request_repaint();
     }
 
     /// Size and place the panel, then show it without taking the caret. This is the whole
@@ -200,6 +307,9 @@ impl Sheet {
     fn show_at(&mut self, ctx: &egui::Context, panel: egui::Vec2, pos: egui::Pos2) {
         ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(panel));
         ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(pos));
+        // Alpha is set before the window is made visible, so the first painted frame is
+        // already transparent instead of popping in at full opacity.
+        self.begin_show_fade(ctx);
         ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
 
         // Undo the activation winit performs on show: the target must keep the caret so
@@ -318,10 +428,12 @@ impl Sheet {
     /// and four copies of it are four places it can be broken.
     fn dismiss(&mut self, ctx: &egui::Context) {
         self.give_back_focus();
-        self.overlay.close();
-        self.summoned = None;
-        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
-        ctx.request_repaint();
+        // Hide the UI state immediately for logic, but keep the window visible while fading out.
+        if self.fade_enabled() {
+            self.begin_hide_fade(ctx);
+        } else {
+            self.finish_hide(ctx);
+        }
     }
 
     /// Move the caret back to the window the session came from.
@@ -454,6 +566,16 @@ impl Sheet {
             // notices and quits, and nothing may sleep past it.
             sooner(&mut wait, deadline.saturating_duration_since(now));
         }
+        if let Some(fade) = &self.fade {
+            if !fade.done_at(now) {
+                let left = fade
+                    .duration
+                    .saturating_sub(now.saturating_duration_since(fade.started));
+                // A fade is a handful of steps, not one 90 ms jump: cap the wait at roughly a
+                // frame so the alpha is re-applied along the way.
+                sooner(&mut wait, left.min(Duration::from_millis(16)));
+            }
+        }
         if self.overlay.focused {
             // The activation we asked for lands a frame or two late, so a foreground we do not
             // own is only a departure once the grace has run out. If it has not, this frame's
@@ -523,6 +645,7 @@ impl eframe::App for Sheet {
             self.dismiss(&ctx);
             return;
         }
+        self.tick_fade(&ctx, Instant::now());
         // Theme follows the OS unless the settings file says otherwise, and cheaply: only
         // re-read while hidden.
         if !self.overlay.is_open() {
@@ -552,7 +675,13 @@ impl eframe::App for Sheet {
 
         let flags = Self::key_flags(&ctx);
         self.enforce_overlay_style();
-        let action = self.overlay.draw(ui, &self.catalog, &self.palette, &flags);
+        let action = self.overlay.draw(
+            ui,
+            &self.catalog,
+            &self.palette,
+            &flags,
+            self.catalog.settings.max_rows(),
+        );
         match action {
             Action::Nothing => {}
             Action::Fire(c) => {
@@ -690,6 +819,37 @@ mod tests {
         let mut s = sheet("grace-out");
         s.overlay.focused = true;
         s.focused_since = Some(now - GRACE);
+        assert_eq!(s.next_timer(now), None);
+    }
+
+    #[test]
+    fn a_fade_in_progress_asks_for_a_frame() {
+        let now = Instant::now();
+        let mut s = sheet("fade-running");
+        s.fade = Some(Fade {
+            from: 0.0,
+            to: 1.0,
+            started: now,
+            duration: Duration::from_millis(90),
+            hide_on_done: false,
+        });
+        let wait = s.next_timer(now).expect("the animation owns the clock");
+        assert!(wait > Duration::ZERO && wait <= Duration::from_millis(90));
+    }
+
+    #[test]
+    fn a_finished_fade_stops_scheduling_frames() {
+        // The whole point of the timer is that it ends: a fade that keeps asking for frames
+        // would put back the free-running loop BUG-007 removed.
+        let now = Instant::now();
+        let mut s = sheet("fade-done");
+        s.fade = Some(Fade {
+            from: 0.0,
+            to: 1.0,
+            started: now - Duration::from_millis(90),
+            duration: Duration::from_millis(90),
+            hide_on_done: false,
+        });
         assert_eq!(s.next_timer(now), None);
     }
 

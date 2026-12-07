@@ -10,9 +10,13 @@ use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{
-    CloseHandle, HANDLE, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM,
+    CloseHandle, ERROR_FILE_NOT_FOUND, HANDLE, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Registry::{
+    RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegGetValueW, RegSetValueExW, HKEY,
+    HKEY_CURRENT_USER, KEY_WRITE, REG_OPTION_NON_VOLATILE, REG_SZ, RRF_RT_DWORD,
+};
 use windows::Win32::System::Threading::{
     GetCurrentThreadId, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_FORMAT,
     PROCESS_QUERY_LIMITED_INFORMATION,
@@ -33,14 +37,14 @@ use windows::Win32::UI::WindowsAndMessaging::{
     DestroyWindow, DispatchMessageW, FindWindowW, GetMessageW, GetForegroundWindow,
     GetWindowLongPtrW, GetCursorPos, GetWindowRect, GetWindowThreadProcessId, KillTimer,
     LLMHF_INJECTED, LoadIconW, PostMessageW, PostQuitMessage, PostThreadMessageW,
-    RegisterClassExW, SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowPos,
+    RegisterClassExW, SetForegroundWindow, SetLayeredWindowAttributes, SetTimer, SetWindowLongPtrW, SetWindowPos,
     SetWindowsHookExW, ShowWindow, TranslateMessage, TrackPopupMenu, UnhookWindowsHookEx,
     CS_CLASSDC, EVENT_SYSTEM_FOREGROUND, GWL_EXSTYLE,
-    HC_ACTION, HWND_MESSAGE, IDI_APPLICATION, KBDLLHOOKSTRUCT, MF_STRING, MSG, SWP_FRAMECHANGED,
+    HC_ACTION, HWND_MESSAGE, IDI_APPLICATION, KBDLLHOOKSTRUCT, LWA_ALPHA, MF_STRING, MSG, SWP_FRAMECHANGED,
     SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_SHOWNOACTIVATE,
     TPM_RIGHTBUTTON, WH_KEYBOARD_LL, WM_APP, WM_CLOSE, WM_COMMAND, WM_DESTROY, WM_KEYDOWN,
     WM_KEYUP, WM_LBUTTONUP, WM_QUIT, WM_RBUTTONUP, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER,
-    WINEVENT_OUTOFCONTEXT, WNDCLASSEXW, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WINEVENT_OUTOFCONTEXT, WNDCLASSEXW, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
     WS_EX_TOPMOST, WS_OVERLAPPED,
 };
 
@@ -219,7 +223,6 @@ pub fn find_window_by_title(title: &str) -> Option<isize> {
 /// Reads `AppsUseLightTheme` from the current user's theme key. `None` when unavailable,
 /// which lets the caller keep whatever theme it already had.
 pub fn apps_use_light_theme() -> Option<bool> {
-    use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_DWORD};
     let path: Vec<u16> =
         "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"
             .encode_utf16()
@@ -249,6 +252,97 @@ pub fn apps_use_light_theme() -> Option<bool> {
     } else {
         None
     }
+}
+
+const RUN_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+const RUN_VALUE: &str = "ShortcutSheet";
+/// The command written into the Run key. Quoted so spaces in the path do not split it.
+pub fn startup_command(exe: &std::path::Path) -> String {
+    format!("\"{}\"", exe.display())
+}
+
+/// Make the registry match the setting. Best-effort: a broken key must not stop the app.
+pub fn sync_run_on_startup(enabled: bool) {
+    let exe = match std::env::current_exe() {
+        Ok(p) => p,
+        Err(e) => {
+            tracing::warn!(error = %e, "run_on_startup: could not resolve current exe");
+            return;
+        }
+    };
+    if let Err(e) = sync_run_on_startup_for(enabled, &startup_command(&exe)) {
+        tracing::warn!(error = %e, enabled, "run_on_startup: registry sync failed");
+    }
+}
+
+/// Set whole-window opacity (0.0..=1.0). Ensures WS_EX_LAYERED is present.
+pub fn set_window_alpha(raw: isize, alpha: f32) {
+    let h = as_hwnd(raw);
+    let alpha = (alpha.clamp(0.0, 1.0) * 255.0).round() as u8;
+    unsafe {
+        let cur = GetWindowLongPtrW(h, GWL_EXSTYLE);
+        let want = cur | WS_EX_LAYERED.0 as isize;
+        if want != cur {
+            let _ = SetWindowLongPtrW(h, GWL_EXSTYLE, want);
+        }
+        let _ = SetLayeredWindowAttributes(h, windows::Win32::Foundation::COLORREF(0), alpha, LWA_ALPHA);
+    }
+}
+
+fn sync_run_on_startup_for(enabled: bool, command: &str) -> Result<(), windows::core::Error> {
+    let path = wide(RUN_KEY);
+    let name = wide(RUN_VALUE);
+    let mut key = HKEY::default();
+    // SAFETY: path is NUL-terminated UTF-16 and outlives the call; key receives a handle.
+    let status = unsafe {
+        RegCreateKeyExW(
+            HKEY_CURRENT_USER,
+            windows::core::PCWSTR(path.as_ptr()),
+            Some(0),
+            None,
+            REG_OPTION_NON_VOLATILE,
+            KEY_WRITE,
+            None,
+            &mut key,
+            None,
+        )
+    };
+    if status.is_err() {
+        return Err(windows::core::Error::from_hresult(status.to_hresult()));
+    }
+    let result = if enabled {
+        let value: Vec<u16> = command.encode_utf16().chain(std::iter::once(0)).collect();
+        let bytes = value.len() * std::mem::size_of::<u16>();
+        // SAFETY: key is open, name/value are valid UTF-16 buffers, and byte count matches.
+        let status = unsafe {
+            RegSetValueExW(
+                key,
+                windows::core::PCWSTR(name.as_ptr()),
+                Some(0),
+                REG_SZ,
+                Some(std::slice::from_raw_parts(value.as_ptr() as *const u8, bytes)),
+            )
+        };
+        if status.is_err() {
+            Err(windows::core::Error::from_hresult(status.to_hresult()))
+        } else {
+            Ok(())
+        }
+    } else {
+        // SAFETY: key is open and name is NUL-terminated.
+        let status = unsafe { RegDeleteValueW(key, windows::core::PCWSTR(name.as_ptr())) };
+        // Missing value is already the desired state.
+        if status.is_err() && status != ERROR_FILE_NOT_FOUND {
+            Err(windows::core::Error::from_hresult(status.to_hresult()))
+        } else {
+            Ok(())
+        }
+    };
+    // SAFETY: key was opened by RegCreateKeyExW.
+    unsafe {
+        let _ = RegCloseKey(key);
+    }
+    result
 }
 
 /// Show without activating: the target app keeps the caret.
@@ -1012,6 +1106,21 @@ pub fn spawn_tray(wake: UiWake, hint: String) -> std::sync::mpsc::Receiver<TrayE
 mod tests {
     use super::*;
     use std::sync::mpsc::Receiver;
+
+    #[test]
+    fn the_startup_command_quotes_a_path_with_spaces() {
+        let cmd = startup_command(std::path::Path::new(
+            r"C:\Program Files\Shortcut Sheet\shortcut-sheet.exe",
+        ));
+        assert_eq!(cmd, r#""C:\Program Files\Shortcut Sheet\shortcut-sheet.exe""#);
+    }
+
+    #[test]
+    fn the_startup_command_is_exactly_one_quoted_argument() {
+        let cmd = startup_command(std::path::Path::new(r"C:\tools\shortcut-sheet.exe"));
+        assert!(cmd.starts_with('"') && cmd.ends_with('"'), "got {cmd}");
+        assert_eq!(cmd.matches('"').count(), 2, "no stray quotes: {cmd}");
+    }
 
     const CTRL: u32 = 0x11;
     const ALT: u32 = 0x12;

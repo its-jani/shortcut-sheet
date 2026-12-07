@@ -36,6 +36,8 @@ fn main() -> eframe::Result<()> {
     };
 
     let settings = catalog.settings.clone();
+    // Reconcile run-on-startup on load so the registry matches settings.json.
+    platform::sync_run_on_startup(settings.run_on_startup);
     // The two trigger modes the target's own `KeyboardShortcut` setting carries, turned into
     // what the hook watches for: a key set plus a delay, and a chord that needs neither. Both
     // are any keys the settings file can name, resolved once here so the tray tooltip below

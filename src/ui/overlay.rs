@@ -10,6 +10,19 @@ use crate::data::{AppProfile, Catalog, Combo, Strings};
 use crate::detect;
 use crate::ui::{font, hover_fill, keycap, keycap_width, radius, rank, size, Palette, SearchRow};
 
+fn list_max_height(max_rows: usize) -> f32 {
+    let rows = max_rows.clamp(3, 25) as f32;
+    let rows_h = rows * size::ROW_HEIGHT + (rows - 1.0) * 3.0;
+    rows_h.min(
+        size::OVERLAY_MAX_HEIGHT
+            - size::PADDING * 2.0
+            - size::TITLE_BAR_HEIGHT
+            - size::SEARCH_HEIGHT
+            - size::SECTION_GAP
+            - 8.0,
+    )
+}
+
 /// What the overlay decided during this frame.
 #[derive(Debug, PartialEq)]
 pub enum Action {
@@ -141,6 +154,7 @@ impl Overlay {
         catalog: &Catalog,
         p: &Palette,
         keys: &KeyFlags,
+        max_rows: usize,
     ) -> Action {
         let Some(name) = self.app.clone() else { return Action::Nothing };
         // A roster app has no profile to look up. That is not a reason to paint nothing: the
@@ -180,7 +194,7 @@ impl Overlay {
             self.title_bar(ui, p, &name, &mut action);
             self.search_bar(ui, p, s, &mut action);
             ui.add_space(size::SECTION_GAP - 4.0);
-            self.list(ui, p, s, &mut action);
+            self.list(ui, p, s, &mut action, max_rows);
         });
 
         // Re-filter only when the text actually changed, so we do not rebuild every frame.
@@ -301,18 +315,12 @@ impl Overlay {
         );
     }
 
-    fn list(&mut self, ui: &mut Ui, p: &Palette, s: &Strings, action: &mut Action) {
+    fn list(&mut self, ui: &mut Ui, p: &Palette, s: &Strings, action: &mut Action, max_rows: usize) {
         let hover = hover_fill(p);
 
         ScrollArea::vertical()
             .auto_shrink([false, false])
-            .max_height(
-                (size::OVERLAY_MAX_HEIGHT
-                    - size::TITLE_BAR_HEIGHT
-                    - size::SEARCH_HEIGHT
-                    - size::PADDING * 4.0)
-                    .max(120.0),
-            )
+            .max_height(list_max_height(max_rows).max(120.0))
             .show(ui, |ui| {
                 // Rows are taken out of self for the loop: draw_row needs &mut self (it moves
                 // the selection on hover) and cannot borrow the same Vec immutably.

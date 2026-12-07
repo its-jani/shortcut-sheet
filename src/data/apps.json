@@ -21,7 +21,7 @@
     "theme": "system",
     "fade": 0.04,
     "run_on_startup": false,
-    "max_rows": 40
+    "max_rows": 8
   },
   "apps": [
     {
