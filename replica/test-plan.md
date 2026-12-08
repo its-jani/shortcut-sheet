@@ -1,6 +1,6 @@
 # Test plan: shortcut-sheet
 
-Build: 0.1.0 release, `x86_64-pc-windows-msvc`, 108 unit tests  Date: 2026-11-08
+Build: 0.5.0 release, `x86_64-pc-windows-msvc`, 144 unit tests  Date: 2026-12-08
 Env: Windows 11 26H2 desktop, single monitor at 200 % scaling, seed data = the built-in
 `src/data/apps.json` (26 profiles over 38 exe names / 511 shortcuts / 64 roster names of which 60
 carry an exe / 4 rows carrying 5 aliases) plus whatever is in `%LOCALAPPDATA%\shortcut-sheet`
@@ -136,10 +136,7 @@ path's 8 Hz poll was left alone and still costs 0.19 CPU-seconds per 8 s; case -
   key stream and `--peek` drives everything except the press itself, but **the latency budget
   (F01-P1) and the no-focus-loss claim in real use (F01-H1, F05-H2) need a human with a hand on the
   keyboard.** The parity score does not claim otherwise.
-- **BUG-010** - three settings are still parsed and then ignored: `fade`, `max_rows`,
-  `run_on_startup`. `theme`, `trigger`, `hold_ms`, `long_press_enabled`, `instant_enabled` and
-  `instant_hotkey` are all honoured now; there is no S07 to change any of them in, which is why the
-  settings area scores 37.5.
+- **BUG-010** (resolved `2d80724`) — settings wired: `theme`, `trigger`, `hold_ms`, `long_press_enabled`, `instant_enabled`, `instant_hotkey`, `fade` (90ms show / 60ms hide interpolation), `max_rows` (clamped `3..=25`, default `8`), and `run_on_startup` via HKCU `...\\Run` (`ShortcutSheet`). No S07 UI yet (JSON-only), but fields are no longer ignored.
 - **BUG-013** - the panel keeps its open-time height after a search shrinks the list: three rows at
   the top and 300-odd points of empty panel under them, visible in `search-enter-filtered.png`.
   Cosmetic, but it is the first thing you see when you type.

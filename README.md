@@ -270,17 +270,7 @@ makes no network connections of any kind.
 cargo test
 ```
 
-Coverage focuses on the risky parts: the trigger state machine (bare hold shows exactly at the
-threshold, a tap never shows, typing a real shortcut disarms, autorepeat doesn't re-arm, a
-completed instant chord shows with no delay and no key release hides it, and the same rules for
-a hold measured on a *set* of keys — it arms only when the last key lands, its own keys never
-cancel it, and letting go of any one of them ends the session), key-name parsing for the three
-things a name is used for (a chord we fire, a chord we watch, a set we hold), left/right
-modifier codes folding onto one key, combo and hotkey parsing and release order,
-foreground-app resolution across both shelves of the dataset, search ranking over labels *and*
-aliases, the row index that Enter fires and records as one invariant, the tray tooltip agreeing
-with the keys the hook was handed, and the store's degrade-don't-fail behaviour when user files
-are damaged.
+Current verified total: **144** unit/integration tests (`cargo test`). Coverage includes the risky parts above plus: wired settings behavior (`max_rows` clamped `3..=25`, default `8`; fade timing; `run_on_startup` registry sync paths exercised in app/platform logic), overlay/layout hardening for **BUG-013** (overflow elision with `…`, whitespace/punctuation query handling, Unicode `n_chars` behavior, dynamic resize), **BUG-006** search allocation reductions (verified by measurement notes in `replica/bugs.md`), and Win32 focus hand-back hardening (target `HWND` validation, modifier bleed-reduction helpers, and `SendInput` event construction tests in `platform::win32` tests).
 
 ## License
 

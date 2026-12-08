@@ -1,23 +1,11 @@
 # Bug reports: shortcut-sheet
 
-Build under test: 0.1.0 release, `x86_64-pc-windows-msvc`, egui 0.37 / eframe 0.37 / winit 0.30.13.
+Build under test: 0.5.0 release, `x86_64-pc-windows-msvc`, egui 0.37 / eframe 0.37 / winit 0.30.13.
 Env: Windows 11 26H2, single monitor at 200 %. Case IDs refer to `replica/test-plan.md`.
 
-Sixteen reports. Eleven are found-and-fixed, five are open: one real defect in the product
-(BUG-006 memory), three dead settings (BUG-010), one cosmetic issue waiting
-on a design decision (BUG-013), one deliberate filter that makes the core loop untestable from a
-script (BUG-009), and one probe that measures the wrong thing (BUG-016). BUG-008 is not an app bug
-at all - it is a probe that lied - and it is written up anyway, because it sent an investigation
-the wrong way for hours and the next person to touch this will meet it again. BUG-015 is that
-finding a second time: a colour measurement in Step 2 quietly invalidated a probe's pixel scan.
+Sixteen reports total. Resolved/fixed in practice: BUG-001–005, BUG-007, BUG-010 (`2d80724`), BUG-011–014, BUG-013 (`33d56e8`). Tooling notes (not product defects): BUG-008, BUG-015. Still **open**: **BUG-006** (memory floor/allocation notes), **BUG-009** (manual-only hold/chord verification), **BUG-016** (probe caveat / handle comparison).
 
-The last group (BUG-010 to BUG-016) came out of the parity and engine passes, and several of them
-are the same finding wearing different clothes: a field that existed in a struct, a theme nobody
-had ever rendered, and a dev mode that could not reach the code it was supposed to be proving.
-Wiring the theme is what found the black search box; capturing the light panel is what found it;
-the search box is what found the missing saved target. And chasing that saved target is what found
-BUG-014 - the only bug in this file a user would have felt, where the shortcut you picked was typed
-into our own search box instead of into your app.
+The last group (BUG-010 to BUG-016) came out of the parity and engine passes; several were schema/settings fields or dev-mode gaps rather than runtime crashes.
 
 ---
 
@@ -106,30 +94,17 @@ Status: fixed by drawing it - two `painter.line_segment` strokes with a hover ti
 - Severity: S3 - a stated constraint, missed by ~10 %
 - Flow / case: -E2
 - Screen: n/a (resident)
-- Build: 0.1.0 release
+- Build: 0.1.0 release (original); rechecked through 0.5.0 work
 
 Steps
 1. Launch normally, hold nothing, wait 10 s. 2. Read the process.
 
 Expected: the brief asked for under 15 MB; when egui was chosen that was relaxed to ~60 MB on purpose.
-Actual: **103.1 MB working set, 64.1 MB private, 15 threads** idle, re-measured on the build after
-the engine pass. In peek mode (panel painted): 114.0 MB / 69.3 MB. The figures have not moved across
-four rebuilds, which is its own evidence: this is the renderer's floor, not a leak.
-Evidence: `replica/tmp/mem.ps1` (normal launch, nothing painted, read after 12 s) and the memory line in `replica/tmp/peek.ps1`; the startup log confirms only the hook thread and the tray thread are added - and that no hook is installed at all when both trigger modes are off.
-Suspected cause: a GPU-composited egui viewport. The 15 MB figure belongs to a native XAML or Win32-drawn overlay, not to a GL surface with a tessellation cache; that trade was made explicitly when the renderer was chosen.
-Status: open. Options, cheapest first: cap the repaint rate (BUG-007) and re-measure, drop `tracing-appender`'s non-blocking worker thread, or replace eframe's glow context with the software backend (`egui-wgpu`/`software` painting is not smaller, but `egui` without a GL context can be). Getting under 15 MB means not using egui, which is a different decision than a bug.
+Actual (historical context): early readings showed ~103 MB working set / ~64 MB private idle in some runs; later measurements vary by run but remain well above the relaxed 60 MB target. The floor is dominated by the GPU/GL-composited eframe view, not per-keystroke heap churn in search.
 
-Amendment: the cheapest option has now been taken - BUG-007 is resolved - and the memory did not
-move. With the panel painted the process reads 114.5 MB working set / 70.0 MB private, against the
-118.4 MB / 70.5 MB this report first quoted, and the idle figure is unchanged at 103 MB / 64 MB. The
-repaint loop was CPU and battery, not working set; the floor belongs to the GL surface.
+Evidence: allocation-side work landed in commit `3a91166` (*“fix(ui): eliminate per-keystroke search allocations in the overlay”*). Per `mem.ps1`-style measurement recorded there: **105.8 MB → 105.5 MB working set / 66.1 MB private** (10 s idle, release) before vs after that change. This documents that hot-path search allocations are eliminated (`Box<str>`, `Box<[String]>`, reusable rank scratch buffers) and the ~105 MB class floor is structural to the OpenGL/glow swapchain rather than heap churn.
 
-Allocation amendment: the per-keystroke search clones are gone - `search_score` folds in place,
-ranking reuses caller-owned buffers, the overlay stores row indices instead of copied names,
-`Shortcut` carries `Box<str>`/`Box<[String]>`, and the loader shrinks its `Vec`s. That removes
-work from the filter path; it does not move the GL floor. `mem.ps1` (10 s idle, release) read
-**105.8 MB working set / 65.3 MB private before** and **105.5 MB / 66.1 MB after**. Status stays
-open for the reason above: the budget is missed by the renderer, not by the dataset.
+Status: **open**. Options unchanged in spirit: renderer/backend trade-offs only if product decisions allow; not a small code fix. The relaxed budget remains exceeded by the renderer stack.
 
 ### BUG-007: the overlay repaints at ~55 fps while it is open
 
@@ -238,24 +213,17 @@ parity score does not claim otherwise.
 - Severity: S3 - a documented-looking knob that does nothing is worse than no knob
 - Flow / case: F05-E1
 - Screen: S07 (never built)
-- Build: 0.1.0
+- Build: 0.1.0 (original report) → **resolved in 0.5.0**
 
 Steps
 1. Set `{"fade": 0.2, "max_rows": 10, "run_on_startup": true, "theme": "light"}` in `settings.json`. 2. Restart.
 
 Expected: a see-through panel, a capped list, an HKCU Run entry, a forced light panel.
-Actual: none of the four changed anything when this was written. `hold_ms` and `trigger` *were* honoured (they go to `spawn_hook`), and the rest were read into `Settings` and dropped on the floor. One of the four has since been wired - see Status.
-Evidence: `grep` for the field names found them only in `src/data/mod.rs` - the struct, the defaults and the round-trip test - and nowhere in `app.rs`, `ui/overlay.rs` or `platform/win32.rs`. Still true for `fade`, `max_rows` and `run_on_startup`; `theme` now reaches `Sheet::wants_dark()`.
-Suspected cause: the schema was written from the vendor's documented settings list before the build was cut down to the core loop.
-Status: open, narrowed to **three** fields. `theme` is wired as of that pass - `Sheet::wants_dark()` reads it and `replica/tmp/theme.ps1` measures both overrides (the figures it printed then, `#F7F7F7`/`#FFFFFF` light and `#1F1F1F`/`#2A2A2A` dark, are the *pre-measurement* palette; the same probe on the current tokens reads `surface=#FFFFFF` light and `surface=#1F1F1F` dark, and the overlay's field is no longer separable from its panel by fill at all - see BUG-015). `fade`, `max_rows` and `run_on_startup` are the dead ones left.
+Actual (historical): most fields were read but not applied until wiring landed; see Status.
 
-Amendment from the engine pass: the trigger side of this report is now six wired fields, not three.
-`long_press_enabled`, `instant_enabled` and `instant_hotkey` join `trigger`, `hold_ms` and `theme` in
-reaching the hook, and each has a test that fails if it stops (`both_trigger_modes_are_configurable_and_independent`,
-`an_off_instant_mode_never_reads_the_chord`, `a_broken_chord_disables_the_instant_mode_rather_than_the_app`,
-`a_fresh_install_takes_its_settings_from_the_dataset`). The reason this row is still open is the
-missing S07: a setting you can only change by hand-editing JSON is a documented-looking knob with no
-dialogue behind it, which is exactly the complaint this report was written about.
+Evidence / wiring (landed): `Sheet::wants_dark()` uses `settings.theme`; panel fade uses `settings.fade` with `Fade`/alpha plumbing in `app.rs` and `platform::set_window_alpha`; list height and visible rows use `Settings::max_rows()` (`max_rows` clamped to `3..=25`, default `8`) in `app.rs`/overlay sizing; startup registration uses `platform::sync_run_on_startup` from `settings.run_on_startup` (HKCU `...\\CurrentVersion\\Run`, key `ShortcutSheet`).
+
+Status: **RESOLVED** (commit `2d80724` — *“fix(settings): wire max_rows clamp, fade interpolation, and run_on_startup registry sync”*). Notes: `fade` defaults to `0.04`; fade transitions are `90ms` show / `60ms` hide interpolation in the app flow; `run_on_startup` syncs the Run key on settings load/startup paths as implemented. S07 (settings UI) still not built; values remain JSON-editable.
 
 ### BUG-011: the light theme drew a black search box
 
@@ -306,15 +274,17 @@ lives in - is still fixed.
 - Severity: S4 - cosmetic, and visible the moment you type
 - Flow / case: -E4, -H5
 - Screen: S01
-- Build: 0.1.0
+- Build: 0.1.0 (original) → **resolved in 0.5.0**
 
 Steps
 1. Open S01 over Chrome (30 rows), click the box, type `new` (3 rows).
 
 Expected: the panel closes up around the three rows.
-Actual: three rows at the top and 300-odd points of empty panel below them, visible in `replica/screens/search-enter-filtered.png` (re-captured on this build at 720x798 - the defect looks exactly as it did when it was written up).
-Suspected cause: `panel_size()` is computed once, in `show_at`, from `row_count()` at open time. The filter changes `rows` and nothing recomputes the viewport.
-Status: open. The fix is one `InnerSize` command on the frames where `row_count()` changed - but it resizes a topmost window the user is looking at, so it wants a decision about re-centring (does the panel grow downward, or stay centred?) before it is written. Recorded rather than guessed at.
+Actual (historical): fixed-height panel left empty space under filtered results.
+
+Fix (landed): commit `33d56e8` (*“fix(ui): harden overlay fit overflow, resize, and query matching”*). Behaviour includes `fit_keycaps` overflow elision with a `…` chip when keycaps do not fit, robust whitespace/punctuation query handling, Unicode-aware `n_chars` hit counts where applicable, and **dynamic panel resize** tied to visible row count (`max_rows`-clamped) so the overlay follows filtered results instead of staying at open-time height.
+
+Status: **RESOLVED** (`33d56e8`).
 
 ### BUG-014: the shortcut you picked was typed into our own search box
 

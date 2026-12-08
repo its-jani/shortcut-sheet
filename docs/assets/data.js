@@ -1,4 +1,4 @@
-/* shortcut-sheet landing: data grounded in src/data/apps.json (v0.4.0).
+/* shortcut-sheet landing: data grounded in src/data/apps.json (v0.5.0).
    Rows below are verbatim from the compiled-in catalog. Key labels mirror
    src/data/key.rs Key::label(). searchScore is a faithful port of
    src/ui.rs search_score / best_score, bands and alias decay included. */
