@@ -25,8 +25,8 @@ use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVE
 use windows::Win32::UI::HiDpi::{GetDpiForWindow, SetProcessDpiAwarenessContext,
                                 DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    MapVirtualKeyW, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP,
-    MAPVK_VK_TO_VSC, VIRTUAL_KEY,
+    GetAsyncKeyState, MapVirtualKeyW, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT,
+    KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC, VIRTUAL_KEY,
 };
 use windows::Win32::UI::Shell::{
     Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIM_ADD, NIM_DELETE,
@@ -35,8 +35,8 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CallNextHookEx, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
     DestroyWindow, DispatchMessageW, FindWindowW, GetMessageW, GetForegroundWindow,
-    GetWindowLongPtrW, GetCursorPos, GetWindowRect, GetWindowThreadProcessId, KillTimer,
-    LLMHF_INJECTED, LoadIconW, PostMessageW, PostQuitMessage, PostThreadMessageW,
+    GetWindowLongPtrW, GetCursorPos, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindow,
+    KillTimer, LLMHF_INJECTED, LoadIconW, PostMessageW, PostQuitMessage, PostThreadMessageW,
     RegisterClassExW, SetForegroundWindow, SetLayeredWindowAttributes, SetTimer, SetWindowLongPtrW, SetWindowPos,
     SetWindowsHookExW, ShowWindow, TranslateMessage, TrackPopupMenu, UnhookWindowsHookEx,
     CS_CLASSDC, EVENT_SYSTEM_FOREGROUND, GWL_EXSTYLE,
@@ -353,12 +353,44 @@ pub fn show_without_activating(raw: isize) {
     }
 }
 
+/// Returns true if `hwnd` is still a valid top-level/window handle.
+pub fn is_valid_hwnd(raw: isize) -> bool {
+    if raw == 0 {
+        return false;
+    }
+    // SAFETY: IsWindow is safe to call with arbitrary HWND values.
+    unsafe { IsWindow(Some(as_hwnd(raw))).as_bool() }
+}
+
+/// Returns true if the window is currently minimized/iconic.
+pub fn is_minimized_hwnd(raw: isize) -> bool {
+    if raw == 0 {
+        return false;
+    }
+    // SAFETY: IsIconic is safe with arbitrary HWND; caller still should validate, but
+    // we also guard null above.
+    unsafe { IsIconic(as_hwnd(raw)).as_bool() }
+}
+
 /// Deliberate focus change: used only when the user clicks into the search field.
+///
+/// Hardens against closed/minimized/elevated/UAC rejections by validating the target and
+/// falling back without blocking.
 pub fn activate(raw: isize) {
-    // SAFETY: valid HWND. SetForegroundWindow may be refused by the foreground-lock
-    // rules; we do not treat that as fatal, the overlay still works by mouse.
-    unsafe {
-        let _ = windows::Win32::UI::WindowsAndMessaging::SetForegroundWindow(as_hwnd(raw));
+    if !is_valid_hwnd(raw) {
+        tracing::debug!(hwnd = raw, "activate skipped: target window is no longer valid");
+        return;
+    }
+    if is_minimized_hwnd(raw) {
+        tracing::debug!(hwnd = raw, "activate: target is minimized; attempting SetForegroundWindow anyway");
+        // still try; Windows may restore in some cases, but don't hang
+    }
+    let h = as_hwnd(raw);
+    // SAFETY: validated HWND; SetForegroundWindow may fail due to foreground lock rules
+    // (including cross-integrity elevation) and returns false on failure.
+    let ok = unsafe { SetForegroundWindow(h).as_bool() };
+    if !ok {
+        tracing::debug!(hwnd = raw, "activate: SetForegroundWindow rejected (likely foreground lock/elevation); continuing without blocking");
     }
 }
 
@@ -375,9 +407,43 @@ pub fn request_close(raw: isize) {
     }
 }
 
+
+
+/// Best-effort: if a trigger modifier is physically held, synthesize a key-up for it before
+/// sending the target chord. This reduces modifier bleed (e.g. holding Ctrl+Shift to summon
+/// then pressing Enter on Ctrl+N must not become Ctrl+Shift+N).
+fn release_physically_held_trigger_modifiers(before: &[Key]) {
+    // Only consider common trigger modifiers.
+    let candidates: &[(u32, Key)] = &[
+        (0x11, Key::Ctrl),   // VK_CONTROL
+        (0x12, Key::Alt),    // VK_MENU
+        (0x10, Key::Shift),  // VK_SHIFT
+        (0x5B, Key::Win),    // VK_LWIN
+        (0x5C, Key::Win),    // VK_RWIN (treat as Win)
+    ];
+    for (vk, keyk) in candidates {
+        // Don't release if the chord itself already includes this modifier key.
+        if before.iter().any(|kk| kk.vk() == keyk.vk()) {
+            continue;
+        }
+        // GetAsyncKeyState: high bit set => currently down.
+        // SAFETY: GetAsyncKeyState has no preconditions for virtual-key codes.
+        let down = unsafe { GetAsyncKeyState(*vk as i32) } & (1i16 << 15) != 0;
+        if down {
+            let up_evt = key_event(*keyk, true);
+            let sent = unsafe { SendInput(&[up_evt], size_of::<INPUT>() as i32) };
+            if sent != 1 {
+                tracing::debug!(vk = *vk, "modifier release SendInput dropped event");
+            }
+        }
+    }
+}
+
 /// Fire a chord into whatever currently holds focus.
 pub fn send_combo(combo: &Combo) {
     let keys = &combo.0;
+    // Reduce modifier bleed: release any physically held trigger modifiers not part of the chord.
+    release_physically_held_trigger_modifiers(keys);
     let mut inputs: Vec<INPUT> = Vec::with_capacity(keys.len() * 2);
     for k in keys {
         inputs.push(key_event(*k, false));
@@ -387,9 +453,7 @@ pub fn send_combo(combo: &Combo) {
     }
     // SAFETY: `inputs` outlives the call, its length is exact, and cbSize matches the
     // INPUT layout this build was compiled against.
-    let sent = unsafe {
-        SendInput(&inputs, size_of::<INPUT>() as i32)
-    };
+    let sent = unsafe { SendInput(&inputs, size_of::<INPUT>() as i32) };
     if sent as usize != inputs.len() {
         tracing::warn!(expected = inputs.len(), sent, "SendInput dropped events");
     }
@@ -1120,6 +1184,42 @@ mod tests {
         let cmd = startup_command(std::path::Path::new(r"C:\tools\shortcut-sheet.exe"));
         assert!(cmd.starts_with('"') && cmd.ends_with('"'), "got {cmd}");
         assert_eq!(cmd.matches('"').count(), 2, "no stray quotes: {cmd}");
+    }
+
+    #[test]
+    fn hwnd_validation_helpers_reject_null_and_invalid_handles() {
+        assert!(!is_valid_hwnd(0));
+        assert!(!is_minimized_hwnd(0));
+        // Arbitrary non-null value is unlikely to be a valid window handle.
+        assert!(!is_valid_hwnd(12345));
+    }
+
+    #[test]
+    fn generic_vk_normalizes_left_right_modifiers() {
+        assert_eq!(generic_vk(0xA2), 0x11); // LCTRL -> CTRL
+        assert_eq!(generic_vk(0xA3), 0x11); // RCTRL -> CTRL
+        assert_eq!(generic_vk(0xA4), 0x12); // LALT -> ALT
+        assert_eq!(generic_vk(0xA5), 0x12); // RALT -> ALT
+        assert_eq!(generic_vk(0xA0), 0x10); // LSHIFT -> SHIFT
+        assert_eq!(generic_vk(0xA1), 0x10); // RSHIFT -> SHIFT
+        assert_eq!(generic_vk(0x5C), 0x5B); // RWIN -> LWIN
+        assert_eq!(generic_vk(0x41), 0x41); // 'A' unchanged
+    }
+
+    #[test]
+    fn key_event_builds_expected_vk_and_flags() {
+        let down = key_event(Key::Ctrl, false);
+        unsafe {
+            assert_eq!(down.r#type, INPUT_KEYBOARD);
+            assert_eq!(down.Anonymous.ki.wVk.0, Key::Ctrl.vk());
+            assert!(down.Anonymous.ki.dwFlags.0 == 0);
+        }
+        let up = key_event(Key::Ctrl, true);
+        unsafe {
+            assert_eq!(up.r#type, INPUT_KEYBOARD);
+            assert_eq!(up.Anonymous.ki.wVk.0, Key::Ctrl.vk());
+            assert!(up.Anonymous.ki.dwFlags.contains(KEYEVENTF_KEYUP));
+        }
     }
 
     const CTRL: u32 = 0x11;
