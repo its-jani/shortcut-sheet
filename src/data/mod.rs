@@ -3,6 +3,7 @@
 pub mod key;
 
 use std::collections::HashMap;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -11,6 +12,16 @@ use serde::{Deserialize, Serialize};
 /// summon chord are all one `Combo` - while `Key` is reached through [`key`] by the two places
 /// that name a single key: the renderer and the hook.
 pub use key::Combo;
+
+const MAX_CONFIG_BYTES: u64 = 1024 * 1024;
+const HOLD_MS_DEFAULT: u64 = 1500;
+const HOLD_MS_MIN: u64 = 50;
+const HOLD_MS_MAX: u64 = 10_000;
+const FADE_DEFAULT: f32 = 0.04;
+const FADE_MAX: f32 = 1.0;
+const MAX_ROWS_DEFAULT: usize = 8;
+const MAX_ROWS_MIN: usize = 3;
+const MAX_ROWS_MAX: usize = 25;
 
 /// One command and the chord that fires it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -162,6 +173,7 @@ pub struct Settings {
     /// its own: a modifier, a high function key, or one of the spare keys.
     pub trigger: String,
     /// How long the trigger must be held before the overlay appears (`LongPressDelay`).
+    #[serde(default = "hold_ms_default", deserialize_with = "de_hold_ms")]
     pub hold_ms: u64,
     /// Long-press mode on or off (`LongPressShortcutEnabled`).
     pub long_press_enabled: bool,
@@ -176,10 +188,70 @@ pub struct Settings {
     pub instant_hotkey: String,
     /// Above zero the panel fades in and out; zero snaps it. The number is the switch, not a
     /// strength, so the recorded `0.04` keeps the animation on.
+    #[serde(default = "fade_default", deserialize_with = "de_fade")]
     pub fade: f32,
     pub theme: Theme,
     pub run_on_startup: bool,
+    #[serde(default = "max_rows_default", deserialize_with = "de_max_rows")]
     pub max_rows: usize,
+}
+
+fn hold_ms_default() -> u64 {
+    HOLD_MS_DEFAULT
+}
+
+fn fade_default() -> f32 {
+    FADE_DEFAULT
+}
+
+fn max_rows_default() -> usize {
+    MAX_ROWS_DEFAULT
+}
+
+fn deserialize_finite_number<'de, D>(deserializer: D) -> Result<Option<f64>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(value.as_f64().filter(|n| n.is_finite()))
+}
+
+fn de_hold_ms<'de, D>(deserializer: D) -> Result<u64, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Ok(match deserialize_finite_number(deserializer)? {
+        Some(n) if n >= 0.0 => (n.round() as u64).clamp(HOLD_MS_MIN, HOLD_MS_MAX),
+        _ => HOLD_MS_DEFAULT,
+    })
+}
+
+fn de_fade<'de, D>(deserializer: D) -> Result<f32, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Ok(match deserialize_finite_number(deserializer)? {
+        Some(n) if n >= 0.0 => {
+            if n > f64::from(FADE_MAX) {
+                FADE_MAX
+            } else {
+                n as f32
+            }
+        }
+        _ => FADE_DEFAULT,
+    })
+}
+
+fn de_max_rows<'de, D>(deserializer: D) -> Result<usize, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Ok(match deserialize_finite_number(deserializer)? {
+        Some(n) if n >= 0.0 => {
+            (n.round() as usize).clamp(MAX_ROWS_MIN, MAX_ROWS_MAX)
+        }
+        _ => MAX_ROWS_DEFAULT,
+    })
 }
 
 impl Default for Settings {
@@ -189,7 +261,7 @@ impl Default for Settings {
             // 1.5 s, not 1 s: the target's own settings log writes a first hold of
             // `00:00:01.5` before any of the user's changes, and a shorter threshold fires
             // the overlay every time someone uses Ctrl+C.
-            hold_ms: 1500,
+            hold_ms: HOLD_MS_DEFAULT,
             // The mode this product was built around, so it is the one that ships on.
             long_press_enabled: true,
             // Off by default: a second global chord the user has not asked for is a key
@@ -197,23 +269,33 @@ impl Default for Settings {
             // on and long-press off, which is a choice, not a default.
             instant_enabled: false,
             instant_hotkey: "Win+Alt".into(),
-            fade: 0.04,
+            fade: FADE_DEFAULT,
             theme: Theme::default(),
             run_on_startup: false,
-            max_rows: 8,
+            max_rows: MAX_ROWS_DEFAULT,
         }
     }
 }
 
 impl Settings {
+    fn sanitize(&mut self) {
+        self.hold_ms = self.hold_ms.clamp(HOLD_MS_MIN, HOLD_MS_MAX);
+        if !self.fade.is_finite() || self.fade < 0.0 {
+            self.fade = FADE_DEFAULT;
+        } else {
+            self.fade = self.fade.min(FADE_MAX);
+        }
+        self.max_rows = self.max_rows.clamp(MAX_ROWS_MIN, MAX_ROWS_MAX);
+    }
+
     pub fn hold(&self) -> std::time::Duration {
-        std::time::Duration::from_millis(self.hold_ms)
+        std::time::Duration::from_millis(self.hold_ms.clamp(HOLD_MS_MIN, HOLD_MS_MAX))
     }
 
     /// Visible rows cap, clamped to a safe range so a bad config cannot hide the list or
     /// ask for a window taller than the screen.
     pub fn max_rows(&self) -> usize {
-        self.max_rows.clamp(3, 25)
+        self.max_rows.clamp(MAX_ROWS_MIN, MAX_ROWS_MAX)
     }
 
     /// The key set a hold is measured on, as written. `None` when the mode is off or the
@@ -457,7 +539,7 @@ impl Catalog {
                 if path.extension().and_then(|e| e.to_str()) != Some("json") {
                     continue;
                 }
-                let text = match std::fs::read_to_string(&path) {
+                let text = match read_text_file(&path) {
                     Ok(t) => t,
                     Err(source) => {
                         tracing::error!(file = %path.display(), error = %source,
@@ -719,17 +801,67 @@ fn merge_app(into: &mut AppProfile, from: AppProfile) {
     }
 }
 
+fn read_text_file(path: &Path) -> std::io::Result<String> {
+    let meta = std::fs::symlink_metadata(path)?;
+    if meta.file_type().is_symlink() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "refusing to follow a symlink",
+        ));
+    }
+    if !meta.file_type().is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "not a regular file",
+        ));
+    }
+    if meta.len() > MAX_CONFIG_BYTES {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "file exceeds the 1 MiB limit",
+        ));
+    }
+    let file = std::fs::File::open(path)?;
+    let mut bytes = Vec::with_capacity(meta.len() as usize);
+    file.take(MAX_CONFIG_BYTES + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_CONFIG_BYTES {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "file exceeds the 1 MiB limit",
+        ));
+    }
+    String::from_utf8(bytes)
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
+}
+
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), StoreError> {
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, bytes).map_err(|source| StoreError::Write {
-        path: tmp.clone(),
-        source,
-    })?;
-    std::fs::rename(&tmp, path).map_err(|source| StoreError::Write {
-        path: path.to_path_buf(),
-        source,
-    })?;
-    Ok(())
+    let mut tmp_name = path.as_os_str().to_os_string();
+    tmp_name.push(".tmp");
+    let tmp = PathBuf::from(tmp_name);
+    let result = (|| {
+        let mut file = std::fs::File::create(&tmp).map_err(|source| StoreError::Write {
+            path: tmp.clone(),
+            source,
+        })?;
+        file.write_all(bytes).map_err(|source| StoreError::Write {
+            path: tmp.clone(),
+            source,
+        })?;
+        file.sync_all().map_err(|source| StoreError::Write {
+            path: tmp.clone(),
+            source,
+        })?;
+        drop(file);
+        std::fs::rename(&tmp, path).map_err(|source| StoreError::Write {
+            path: path.to_path_buf(),
+            source,
+        })?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
 }
 
 impl Settings {
@@ -739,24 +871,29 @@ impl Settings {
     /// `fallback` is the dataset's own `defaults` block, so what a fresh install does is
     /// written in the data file and not duplicated in two languages.
     fn load(dir: &Path, fallback: &Settings) -> Settings {
+        let mut fallback = fallback.clone();
+        fallback.sanitize();
         let path = dir.join("settings.json");
         if !path.exists() {
-            return fallback.clone();
+            return fallback;
         }
-        let text = match std::fs::read_to_string(&path) {
+        let text = match read_text_file(&path) {
             Ok(t) => t,
             Err(e) => {
                 tracing::error!(file = %path.display(), error = %e,
                     "could not read settings; falling back to defaults");
-                return fallback.clone();
+                return fallback;
             }
         };
-        match serde_json::from_str(&text) {
-            Ok(s) => s,
+        match serde_json::from_str::<Settings>(&text) {
+            Ok(mut s) => {
+                s.sanitize();
+                s
+            }
             Err(e) => {
                 tracing::error!(file = %path.display(), error = %e,
                     "could not parse settings; falling back to defaults");
-                fallback.clone()
+                fallback
             }
         }
     }
@@ -764,7 +901,9 @@ impl Settings {
     #[allow(dead_code)]
     fn save(dir: &Path, s: &Settings) -> Result<(), StoreError> {
         std::fs::create_dir_all(dir).ok();
-        write_atomic(&dir.join("settings.json"), &serde_json::to_vec_pretty(s).unwrap())
+        let mut s = s.clone();
+        s.sanitize();
+        write_atomic(&dir.join("settings.json"), &serde_json::to_vec_pretty(&s).unwrap())
     }
 }
 
@@ -799,7 +938,7 @@ impl Learning {
             }
             let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or_default().to_string();
             let Some((app, collection)) = stem.split_once('_') else { continue };
-            let text = match std::fs::read_to_string(&path) {
+            let text = match read_text_file(&path) {
                 Ok(t) => t,
                 Err(source) => {
                     tracing::warn!(file = %path.display(), error = %source,
@@ -1401,6 +1540,138 @@ mod tests {
         assert!(c.app("Visual Studio Code").is_some(), "the built-ins survive");
         assert!(c.app("Krita").is_some(), "the file that was still valid got merged");
         assert!(c.learning("broken", "Chrome").learnt.is_empty(), "the damaged progress file is skipped");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn oversized_external_config_files_fall_back_instead_of_loading() {
+        let dir = tempdir("oversized");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("apps")).unwrap();
+        std::fs::create_dir_all(dir.join("learning")).unwrap();
+
+        let mut settings = br#"{"trigger":"alt","hold_ms":250,"max_rows":12}"#.to_vec();
+        settings.resize(MAX_CONFIG_BYTES as usize + 1, b' ');
+        std::fs::write(dir.join("settings.json"), settings).unwrap();
+
+        let mut user_apps = br#"[{
+            "name": "Krita",
+            "category": "Graphics & Design",
+            "exe": ["krita.exe"],
+            "collections": [{"name": "Layers", "shortcuts": [
+                {"command": "Duplicate layer", "keys": "Shift+Ctrl+D"}
+            ]}]
+        }]"#
+        .to_vec();
+        user_apps.resize(MAX_CONFIG_BYTES as usize + 1, b' ');
+        std::fs::write(dir.join("apps").join("huge.json"), user_apps).unwrap();
+
+        let mut progress = br#"{"learnt":["Copy"],"mastered":[]}"#.to_vec();
+        progress.resize(MAX_CONFIG_BYTES as usize + 1, b' ');
+        std::fs::write(dir.join("learning").join("App_Collection.json"), progress).unwrap();
+
+        let c = Catalog::load(&dir).expect("oversized files are skipped, not fatal");
+        assert_eq!(c.settings.trigger, "ctrl");
+        assert_eq!(c.settings.hold_ms, HOLD_MS_DEFAULT);
+        assert_eq!(c.settings.max_rows, MAX_ROWS_DEFAULT);
+        assert!(c.app("Krita").is_none());
+        assert!(c.learning("App", "Collection").learnt.is_empty());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn malformed_settings_fall_back_to_defaults() {
+        let dir = tempdir("malformed-settings");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("settings.json"), r#"{"trigger":"alt","hold_ms":"#).unwrap();
+
+        let c = Catalog::load(&dir).expect("malformed settings must not stop startup");
+        assert_eq!(c.settings.trigger, "ctrl");
+        assert_eq!(c.settings.hold_ms, HOLD_MS_DEFAULT);
+        assert_eq!(c.settings.max_rows, MAX_ROWS_DEFAULT);
+        assert_eq!(c.settings.fade, FADE_DEFAULT);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn invalid_numeric_settings_are_clamped_safely() {
+        let dir = tempdir("numeric-settings");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        std::fs::write(
+            dir.join("settings.json"),
+            r#"{"trigger":"alt","hold_ms":-5,"max_rows":-1,"fade":-0.5}"#,
+        )
+        .unwrap();
+        let c = Catalog::load(&dir).unwrap();
+        assert_eq!(c.settings.trigger, "alt");
+        assert_eq!(c.settings.hold_ms, HOLD_MS_DEFAULT);
+        assert_eq!(c.settings.max_rows, MAX_ROWS_DEFAULT);
+        assert_eq!(c.settings.fade, FADE_DEFAULT);
+
+        std::fs::write(
+            dir.join("settings.json"),
+            r#"{"hold_ms":999999999,"max_rows":99999,"fade":99.0}"#,
+        )
+        .unwrap();
+        let c = Catalog::load(&dir).unwrap();
+        assert_eq!(c.settings.hold_ms, HOLD_MS_MAX);
+        assert_eq!(c.settings.max_rows, MAX_ROWS_MAX);
+        assert_eq!(c.settings.fade, FADE_MAX);
+
+        let mut direct = Settings {
+            hold_ms: 0,
+            max_rows: 0,
+            fade: f32::NAN,
+            ..Settings::default()
+        };
+        direct.sanitize();
+        assert_eq!(direct.hold_ms, HOLD_MS_MIN);
+        assert_eq!(direct.max_rows, MAX_ROWS_MIN);
+        assert_eq!(direct.fade, FADE_DEFAULT);
+
+        direct.fade = f32::INFINITY;
+        direct.sanitize();
+        assert_eq!(direct.fade, FADE_DEFAULT);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn settings_save_is_atomic_and_round_trips() {
+        let dir = tempdir("settings-save");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let mut s = Settings {
+            trigger: "f13".into(),
+            hold_ms: 250,
+            fade: 0.5,
+            max_rows: 12,
+            ..Settings::default()
+        };
+        Settings::save(&dir, &s).unwrap();
+        let tmp = dir.join("settings.json.tmp");
+        assert!(!tmp.exists(), "the temp file must be renamed into place");
+        let loaded = Settings::load(&dir, &Settings::default());
+        assert_eq!(loaded.trigger, "f13");
+        assert_eq!(loaded.hold_ms, 250);
+        assert_eq!(loaded.fade, 0.5);
+        assert_eq!(loaded.max_rows, 12);
+
+        std::fs::write(&tmp, b"stale partial write").unwrap();
+        s.hold_ms = 300;
+        Settings::save(&dir, &s).unwrap();
+        assert!(!tmp.exists());
+        let loaded = Settings::load(&dir, &Settings::default());
+        assert_eq!(loaded.hold_ms, 300);
+        let raw = std::fs::read_to_string(dir.join("settings.json")).unwrap();
+        assert!(raw.contains("\"hold_ms\": 300"));
 
         let _ = std::fs::remove_dir_all(&dir);
     }
