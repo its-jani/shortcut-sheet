@@ -1,0 +1,39 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build release
+        run: cargo build --release
+
+      - name: Generate SHA-256 checksum
+        shell: pwsh
+        run: |
+          $hash = (Get-FileHash -Algorithm SHA256 target\release\shortcut-sheet.exe).Hash.ToLowerInvariant()
+          "$hash  shortcut-sheet.exe" | Set-Content -Encoding ascii target\release\shortcut-sheet.exe.sha256
+
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            target/release/shortcut-sheet.exe
+            target/release/shortcut-sheet.exe.sha256
+          fail_on_unmatched_files: true
+          generate_release_notes: true
