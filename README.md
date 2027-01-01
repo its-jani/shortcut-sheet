@@ -90,11 +90,14 @@ cargo test                # run the unit + store tests
 
 Release builds are `lto = "thin"`, `codegen-units = 1`, `strip = "debuginfo"`.
 
+Prebuilt release for Windows: [`shortcut-sheet.exe` v0.5.1](https://github.com/its-jani/shortcut-sheet/releases/download/v0.5.1/shortcut-sheet.exe) with its [SHA-256 checksum](https://github.com/its-jani/shortcut-sheet/releases/download/v0.5.1/shortcut-sheet.exe.sha256).
+
 ### Command-line flags
 
 | flag | behaviour |
 | --- | --- |
 | `--detect` | Print which process is in the foreground and which profile it resolves to, then exit. Opens no window and installs no hook. |
+| `--diag` | Print the foreground process, matched profile, active trigger configuration, `max_rows`, and `fade` state, then exit `0`. Opens no window and installs no hook. |
 | `--peek [App Name]` | Open the overlay once, centered, and auto-close. The hook ignores injected input by design, so this is the only way to see or screenshot the overlay from a script. `--peek` alone shows the first app; `--peek="Visual Studio Code"` names one. |
 
 ## Configuration and data
@@ -270,7 +273,7 @@ makes no network connections of any kind.
 cargo test
 ```
 
-Current verified total: **144** unit/integration tests (`cargo test`). Coverage includes the risky parts above plus: wired settings behavior (`max_rows` clamped `3..=25`, default `8`; fade timing; `run_on_startup` registry sync paths exercised in app/platform logic), overlay/layout hardening for **BUG-013** (overflow elision with `…`, whitespace/punctuation query handling, Unicode `n_chars` behavior, dynamic resize), **BUG-006** search allocation reductions (verified by measurement notes in `replica/bugs.md`), and Win32 focus hand-back hardening (target `HWND` validation, modifier bleed-reduction helpers, and `SendInput` event construction tests in `platform::win32` tests).
+Current verified total: **153** unit/integration tests (`cargo test`). Coverage includes the risky parts above plus: wired settings behavior (`max_rows` clamped `3..=25`, default `8`; fade timing; `run_on_startup` registry sync paths exercised in app/platform logic), overlay/layout hardening for **BUG-013** (overflow elision with `…`, whitespace/punctuation query handling, Unicode `n_chars` behavior, dynamic resize), **BUG-006** search allocation reductions (verified by measurement notes in `replica/bugs.md`), and Win32 focus hand-back hardening (target `HWND` validation, modifier bleed-reduction helpers, and `SendInput` event construction tests in `platform::win32` tests).
 
 ## License
 
