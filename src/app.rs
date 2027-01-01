@@ -93,6 +93,23 @@ pub struct Stats {
     pub hand_backs: u64,
 }
 
+fn clamp_panel_to_work_area(
+    pos: egui::Pos2,
+    panel: egui::Vec2,
+    scale: f32,
+    work: (i32, i32, i32, i32),
+) -> egui::Pos2 {
+    if !scale.is_finite() || scale <= 0.0 {
+        return pos;
+    }
+    let x = (pos.x * scale).round() as i32;
+    let y = (pos.y * scale).round() as i32;
+    let w = (panel.x * scale).round() as i32;
+    let h = (panel.y * scale).round() as i32;
+    let (x, y) = platform::clamp_to_work_area(x, y, w, h, work.0, work.1, work.2, work.3);
+    egui::pos2(x as f32 / scale, y as f32 / scale)
+}
+
 impl Sheet {
     /// `events` and `tray` are `None` in peek mode, where no hook is installed at all.
     pub fn new(
@@ -365,7 +382,11 @@ impl Sheet {
         let scale = platform::dpi_of(target) / 96.0;
         let panel = self.panel_size();
         let (cx, cy) = ((x as f32 + w as f32 / 2.0) / scale, (y as f32 + h as f32 / 2.0) / scale);
-        self.show_at(ctx, panel, egui::pos2(cx - panel.x / 2.0, cy - panel.y / 2.0));
+        let mut pos = egui::pos2(cx - panel.x / 2.0, cy - panel.y / 2.0);
+        if let Some(work) = platform::work_area_of(target) {
+            pos = clamp_panel_to_work_area(pos, panel, scale, work);
+        }
+        self.show_at(ctx, panel, pos);
     }
 
     /// `--peek`: bring the panel up without a key being held, for screenshots and for
@@ -395,7 +416,13 @@ impl Sheet {
             }
             None => {
                 let panel = self.panel_size();
-                self.show_at(ctx, panel, egui::pos2(80.0, 80.0));
+                let pos = match platform::cursor_monitor() {
+                    Some((work, scale)) => {
+                        clamp_panel_to_work_area(egui::pos2(80.0, 80.0), panel, scale, work)
+                    }
+                    None => egui::pos2(80.0, 80.0),
+                };
+                self.show_at(ctx, panel, pos);
             }
         }
         self.peek_until = Some(Instant::now() + Duration::from_secs(25));

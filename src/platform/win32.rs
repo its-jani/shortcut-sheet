@@ -21,9 +21,13 @@ use windows::Win32::System::Threading::{
     GetCurrentThreadId, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_FORMAT,
     PROCESS_QUERY_LIMITED_INFORMATION,
 };
+use windows::Win32::Graphics::Gdi::{
+    GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow, HMONITOR, MONITORINFO,
+    MONITOR_DEFAULTTONEAREST,
+};
 use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
-use windows::Win32::UI::HiDpi::{GetDpiForWindow, SetProcessDpiAwarenessContext,
-                                DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
+use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, SetProcessDpiAwarenessContext,
+                                DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, MapVirtualKeyW, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT,
     KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC, VIRTUAL_KEY,
@@ -156,6 +160,73 @@ pub fn dpi_of(win: TargetWindow) -> f32 {
     // SAFETY: valid HWND. Returns 0 on old Windows builds, which we fall back from.
     let d = unsafe { GetDpiForWindow(win.hwnd()) };
     if d == 0 { 96.0 } else { d as f32 }
+}
+
+fn monitor_work_area(monitor: HMONITOR) -> Option<(i32, i32, i32, i32)> {
+    if monitor.0.is_null() {
+        return None;
+    }
+    let mut info = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: monitor is a live HMONITOR from MonitorFrom*, and info has cbSize set.
+    if !unsafe { GetMonitorInfoW(monitor, &mut info) }.as_bool() {
+        return None;
+    }
+    Some((info.rcWork.left, info.rcWork.top, info.rcWork.right, info.rcWork.bottom))
+}
+
+fn monitor_scale(monitor: HMONITOR) -> f32 {
+    if monitor.0.is_null() {
+        return 1.0;
+    }
+    let mut dpi_x = 0u32;
+    let mut dpi_y = 0u32;
+    // SAFETY: monitor is a live HMONITOR and both out-pointers are valid.
+    if unsafe { GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y) }.is_ok()
+        && dpi_x > 0
+    {
+        dpi_x as f32 / 96.0
+    } else {
+        1.0
+    }
+}
+
+/// Work area (`rcWork`, excluding the taskbar) of the monitor `win` sits on.
+pub fn work_area_of(win: TargetWindow) -> Option<(i32, i32, i32, i32)> {
+    // SAFETY: valid HWND; nearest-monitor fallback handles minimised/off-screen windows.
+    let monitor = unsafe { MonitorFromWindow(win.hwnd(), MONITOR_DEFAULTTONEAREST) };
+    monitor_work_area(monitor)
+}
+
+/// Work area and DPI scale of the monitor under the cursor, used when no target exists.
+pub fn cursor_monitor() -> Option<((i32, i32, i32, i32), f32)> {
+    let mut pt = POINT::default();
+    // SAFETY: pt is a valid writable POINT.
+    unsafe { GetCursorPos(&mut pt) }.ok()?;
+    // SAFETY: pt came from GetCursorPos; nearest-monitor fallback is always valid.
+    let monitor = unsafe { MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST) };
+    let area = monitor_work_area(monitor)?;
+    Some((area, monitor_scale(monitor)))
+}
+
+/// Clamp a panel's top-left corner inside a work area, keeping it fully visible.
+/// Oversized panels anchor at the work area's top-left edge instead of panicking.
+#[allow(clippy::too_many_arguments)]
+pub fn clamp_to_work_area(
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    work_left: i32,
+    work_top: i32,
+    work_right: i32,
+    work_bottom: i32,
+) -> (i32, i32) {
+    let max_x = work_right.saturating_sub(w).max(work_left);
+    let max_y = work_bottom.saturating_sub(h).max(work_top);
+    (x.clamp(work_left, max_x), y.clamp(work_top, max_y))
 }
 
 /// Strip the taskbar and alt-tab presence, and make sure showing the window never takes
@@ -1196,6 +1267,40 @@ mod tests {
         assert!(!is_minimized_hwnd(0));
         // Arbitrary non-null value is unlikely to be a valid window handle.
         assert!(!is_valid_hwnd(12345));
+    }
+
+    #[test]
+    fn clamp_respects_taskbar_work_area() {
+        // 1920x1080 monitor with a 40 px taskbar: rcWork ends at y = 1040.
+        let (x, y) = clamp_to_work_area(1500, 800, 800, 600, 0, 0, 1920, 1040);
+        assert_eq!((x, y), (1120, 440));
+        assert!(x + 800 <= 1920);
+        assert!(y + 600 <= 1040);
+        assert_eq!(clamp_to_work_area(100, 100, 800, 600, 0, 0, 1920, 1040), (100, 100));
+    }
+
+    #[test]
+    fn clamp_handles_negative_secondary_monitor_coordinates() {
+        assert_eq!(
+            clamp_to_work_area(-2100, -40, 800, 600, -1920, 0, 0, 1040),
+            (-1920, 0)
+        );
+        assert_eq!(
+            clamp_to_work_area(-300, 900, 800, 600, -1920, 0, 0, 1040),
+            (-800, 440)
+        );
+    }
+
+    #[test]
+    fn clamp_anchors_oversized_panels_without_panicking() {
+        assert_eq!(
+            clamp_to_work_area(100, 100, 2000, 1200, 0, 0, 1280, 720),
+            (0, 0)
+        );
+        assert_eq!(
+            clamp_to_work_area(100, 100, 2000, 1200, -1280, -200, 0, 520),
+            (-1280, -200)
+        );
     }
 
     #[test]
