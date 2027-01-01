@@ -90,6 +90,42 @@ fn main() -> eframe::Result<()> {
         return Ok(());
     }
 
+    // `--diag` is the one-shot diagnostic probe: foreground exe, matched profile, the trigger
+    // configuration the hook would actually use, and the display settings that shape the panel.
+    // Like `--detect`, it opens no window and installs no hook.
+    if std::env::args().skip(1).any(|a| a == "--diag") {
+        let target = platform::foreground_window();
+        let exe = target.and_then(platform::process_name_of);
+        let profile = exe
+            .as_deref()
+            .and_then(|e| catalog.find_by_exe(e))
+            .map(|a| a.name.as_str());
+        let triggers = settings.triggers();
+        tracing::info!(
+            ?exe,
+            ?profile,
+            trigger = %settings.trigger,
+            hold_ms = settings.hold_ms,
+            hold_keys = ?triggers.hold_keys(),
+            instant_hotkey = %settings.instant_hotkey,
+            instant_keys = ?triggers.chord_keys(),
+            max_rows = settings.max_rows(),
+            fade = settings.fade,
+            "diagnostics probe"
+        );
+        println!(
+            "exe={exe:?} profile={profile:?} trigger={:?} hold_ms={} hold_keys={:?} instant_hotkey={:?} instant_keys={:?} max_rows={} fade={}",
+            settings.trigger,
+            settings.hold_ms,
+            triggers.hold_keys(),
+            settings.instant_hotkey,
+            triggers.chord_keys(),
+            settings.max_rows(),
+            settings.fade
+        );
+        return Ok(());
+    }
+
     // `--peek [app]` opens the overlay once, centred, and closes it again. It is the only way
     // to see and screenshot S01 without a hand on the keyboard, because the hook by design
     // ignores injected input. Peek mode installs no hook and no tray, so a verification run

@@ -587,6 +587,10 @@ impl Sheet {
             KeyFlags {
                 up: pressed(egui::Key::ArrowUp),
                 down: pressed(egui::Key::ArrowDown),
+                page_up: pressed(egui::Key::PageUp),
+                page_down: pressed(egui::Key::PageDown),
+                home: pressed(egui::Key::Home),
+                end: pressed(egui::Key::End),
                 enter: pressed(egui::Key::Enter),
                 escape: pressed(egui::Key::Escape),
             }

@@ -50,6 +50,8 @@ pub struct Overlay {
     scored: Vec<(i64, usize, usize)>,
     /// True while the overlay deliberately holds keyboard focus (search in use).
     pub focused: bool,
+    /// Set by keyboard navigation, consumed by the next row draw to scroll into view.
+    scroll_selected: bool,
     /// Set by the key handler, resolved in `list` where the profile is in scope.
     pending_enter: bool,
 }
@@ -65,6 +67,7 @@ impl Overlay {
         self.query.clear();
         self.selected = 0;
         self.focused = false;
+        self.scroll_selected = false;
         self.pending_enter = false;
         self.rows.clear();
         if let Some(app) = catalog.app(app_name) {
@@ -77,6 +80,7 @@ impl Overlay {
         self.query.clear();
         self.selected = 0;
         self.focused = false;
+        self.scroll_selected = false;
         self.rows.clear();
     }
 
@@ -115,7 +119,39 @@ impl Overlay {
         }
         let n = self.rows.len() as i32;
         let cur = self.selected as i32;
-        self.selected = (cur + delta).clamp(0, n - 1) as usize;
+        self.selected = cur.saturating_add(delta).clamp(0, n - 1) as usize;
+    }
+
+    pub fn move_selection_page(&mut self, pages: i32, page: usize) {
+        let step = i32::try_from(page.max(1)).unwrap_or(i32::MAX);
+        self.move_selection(pages.saturating_mul(step));
+    }
+
+    pub fn select_first(&mut self) {
+        if !self.rows.is_empty() {
+            self.selected = 0;
+        }
+    }
+
+    pub fn select_last(&mut self) {
+        if !self.rows.is_empty() {
+            self.selected = self.rows.len() - 1;
+        }
+    }
+
+    /// Clear a non-empty filter before letting Escape dismiss the panel.
+    /// Returns true when the panel should close.
+    fn handle_escape(&mut self, app: Option<&AppProfile>) -> bool {
+        if self.query.is_empty() {
+            return true;
+        }
+        self.query.clear();
+        self.selected = 0;
+        if let Some(app) = app {
+            self.rebuild(app);
+        }
+        self.scroll_selected = true;
+        false
     }
 
     /// Re-rank the profile's rows against the current query, aliases included.
@@ -144,16 +180,35 @@ impl Overlay {
         // Keys only reach us in focused mode; in browse mode the target app still owns them.
         if self.focused {
             if keys.escape {
-                return Action::GiveUpFocus;
-            }
-            if keys.down {
-                self.move_selection(1);
-            }
-            if keys.up {
-                self.move_selection(-1);
-            }
-            if keys.enter {
-                self.pending_enter = true;
+                if self.handle_escape(app) {
+                    return Action::GiveUpFocus;
+                }
+            } else {
+                let before = self.selected;
+                if keys.down {
+                    self.move_selection(1);
+                }
+                if keys.up {
+                    self.move_selection(-1);
+                }
+                if keys.page_down {
+                    self.move_selection_page(1, max_rows);
+                }
+                if keys.page_up {
+                    self.move_selection_page(-1, max_rows);
+                }
+                if keys.home {
+                    self.select_first();
+                }
+                if keys.end {
+                    self.select_last();
+                }
+                if self.selected != before {
+                    self.scroll_selected = true;
+                }
+                if keys.enter {
+                    self.pending_enter = true;
+                }
             }
         }
 
@@ -313,25 +368,35 @@ impl Overlay {
                 // the selection on hover) and cannot borrow the same Vec immutably.
                 let rows = std::mem::take(&mut self.rows);
                 if rows.is_empty() {
-                    ui.add_space(18.0);
-                    ui.vertical_centered(|ui| {
-                        ui.label(
-                            egui::RichText::new(if self.query.is_empty() {
-                                &s.overlay_empty
-                            } else {
-                                &s.overlay_no_match
-                            })
-                            .font(font::command())
-                            .color(p.text_secondary),
-                        );
-                        if !self.query.is_empty() {
-                            ui.label(
-                                egui::RichText::new(&s.overlay_no_match_hint)
-                                    .font(font::caption())
-                                    .color(p.text_tertiary),
-                            );
-                        }
-                    });
+                    ui.add_space(12.0);
+                    let width = ui.available_width();
+                    egui::Frame::NONE
+                        .fill(p.field)
+                        .stroke(Stroke::new(1.0, p.border))
+                        .corner_radius(radius::FIELD)
+                        .inner_margin(egui::Margin::symmetric(12, 10))
+                        .show(ui, |ui| {
+                            ui.set_width((width - 24.0).max(0.0));
+                            ui.vertical_centered(|ui| {
+                                ui.label(
+                                    egui::RichText::new(if self.query.is_empty() {
+                                        &s.overlay_empty
+                                    } else {
+                                        &s.overlay_no_match
+                                    })
+                                    .font(font::command())
+                                    .color(p.text_secondary),
+                                );
+                                if !self.query.is_empty() {
+                                    ui.add_space(4.0);
+                                    ui.label(
+                                        egui::RichText::new(&s.overlay_no_match_hint)
+                                            .font(font::caption())
+                                            .color(p.text_tertiary),
+                                    );
+                                }
+                            });
+                        });
                     self.rows = rows;
                     return;
                 }
@@ -363,6 +428,7 @@ impl Overlay {
                 }
                 self.rows = rows;
             });
+        self.scroll_selected = false;
 
         if self.pending_enter {
             self.pending_enter = false;
@@ -383,11 +449,14 @@ impl Overlay {
     ) {
         let desired = Vec2::new(ui.available_width(), size::ROW_HEIGHT);
         let (rect, resp) = ui.allocate_exact_size(desired, Sense::click());
+        let selected = self.focused && idx == self.selected;
+        if selected && self.scroll_selected {
+            resp.scroll_to_me(None);
+        }
         if !ui.is_rect_visible(rect) {
             return;
         }
 
-        let selected = self.focused && idx == self.selected;
         if selected {
             ui.painter().rect_filled(rect.shrink(1.0), radius::ROW, p.row_selected);
         } else if resp.hovered() {
@@ -457,6 +526,10 @@ impl Overlay {
 pub struct KeyFlags {
     pub up: bool,
     pub down: bool,
+    pub page_up: bool,
+    pub page_down: bool,
+    pub home: bool,
+    pub end: bool,
     pub enter: bool,
     pub escape: bool,
 }
@@ -710,5 +783,54 @@ mod tests {
         assert!(o.selected_entry(&c).is_none());
         o.move_selection(4);
         assert_eq!(o.selected, 0, "arrows on an empty list do nothing");
+    }
+
+    #[test]
+    fn escape_clears_a_non_empty_query_before_dismissing() {
+        let c = catalog();
+        let mut o = Overlay::default();
+        o.open(&c, "Google Chrome");
+        o.focused = true;
+        let all = o.row_count();
+        o.query = "tab".into();
+        o.rebuild(c.app("Google Chrome").unwrap());
+        o.move_selection(1);
+
+        assert!(!o.handle_escape(c.app("Google Chrome")), "first Escape clears the search");
+        assert!(o.query.is_empty());
+        assert_eq!(o.selected, 0);
+        assert_eq!(o.row_count(), all, "clearing the filter restores every row");
+        assert!(o.focused, "clearing the query keeps the search caret");
+
+        assert!(o.handle_escape(c.app("Google Chrome")), "second Escape dismisses");
+    }
+
+    #[test]
+    fn page_home_and_end_navigation_stays_within_bounds() {
+        let c = catalog();
+        let mut o = Overlay::default();
+        o.open(&c, "Google Chrome");
+        o.focused = true;
+        let last = o.row_count() - 1;
+        let page = 3;
+
+        o.move_selection_page(1, page);
+        assert_eq!(o.selected, page.min(last));
+        o.move_selection_page(-1, page);
+        assert_eq!(o.selected, 0, "PageUp at the first row stays put");
+        o.move_selection_page(-1, page);
+        assert_eq!(o.selected, 0, "and does not underflow");
+
+        o.select_last();
+        assert_eq!(o.selected, last);
+        o.move_selection_page(1, page);
+        assert_eq!(o.selected, last, "PageDown at the end stays put");
+        o.move_selection(-1);
+        o.move_selection(1);
+        assert_eq!(o.selected, last, "Down at the last row stays put");
+        o.select_first();
+        assert_eq!(o.selected, 0);
+        o.move_selection(-1);
+        assert_eq!(o.selected, 0, "Up at the first row stays put");
     }
 }
