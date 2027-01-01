@@ -76,7 +76,7 @@ fn main() -> eframe::Result<()> {
     // a real desktop instead of only against a mocked exe name in a unit test.
     if std::env::args().skip(1).any(|a| a == "--detect") {
         let target = platform::foreground_window();
-        let exe = target.and_then(|t| platform::process_name_of(t));
+        let exe = target.and_then(platform::process_name_of);
         let context = detect::resolve(&catalog, exe.as_deref());
         // The roster also carries the category, which is the other half of "which schema
         // profile does this window belong to" - the question a shortcut contribution starts

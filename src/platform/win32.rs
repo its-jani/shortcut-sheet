@@ -468,7 +468,7 @@ fn key_event(key: Key, up: bool) -> INPUT {
         r#type: INPUT_KEYBOARD,
         Anonymous: INPUT_0 {
             ki: KEYBDINPUT {
-                wVk: VIRTUAL_KEY(vk as u16),
+                wVk: VIRTUAL_KEY(vk),
                 wScan: scan,
                 dwFlags: if up { KEYEVENTF_KEYUP } else { Default::default() },
                 time: 0,
@@ -1092,14 +1092,16 @@ pub fn spawn_tray(wake: UiWake, hint: String) -> std::sync::mpsc::Receiver<TrayE
 
                 let class_name = wide("shortcut-sheet-tray");
                 let window_name = wide("shortcut-sheet-tray-window");
-                let mut wc = WNDCLASSEXW::default();
-                wc.cbSize = std::mem::size_of::<WNDCLASSEXW>() as u32;
-                wc.style = CS_CLASSDC;
-                wc.lpfnWndProc = Some(tray_proc);
-                wc.hInstance = hinstance;
-                wc.hIcon = icon;
-                wc.hIconSm = icon;
-                wc.lpszClassName = windows::core::PCWSTR(class_name.as_ptr());
+                let wc = WNDCLASSEXW {
+                    cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
+                    style: CS_CLASSDC,
+                    lpfnWndProc: Some(tray_proc),
+                    hInstance: hinstance,
+                    hIcon: icon,
+                    hIconSm: icon,
+                    lpszClassName: windows::core::PCWSTR(class_name.as_ptr()),
+                    ..Default::default()
+                };
                 if RegisterClassExW(&wc) == 0 {
                     tracing::error!(err = ?windows::core::Error::from_thread(), "tray: class registration failed");
                     return;
@@ -1125,13 +1127,15 @@ pub fn spawn_tray(wake: UiWake, hint: String) -> std::sync::mpsc::Receiver<TrayE
                     return;
                 };
 
-                let mut nid = NOTIFYICONDATAW::default();
-                nid.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
-                nid.hWnd = hwnd;
-                nid.uID = TRAY_UID;
-                nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP;
-                nid.uCallbackMessage = WM_TRAYICON;
-                nid.hIcon = icon;
+                let mut nid = NOTIFYICONDATAW {
+                    cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
+                    hWnd: hwnd,
+                    uID: TRAY_UID,
+                    uFlags: NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP,
+                    uCallbackMessage: WM_TRAYICON,
+                    hIcon: icon,
+                    ..Default::default()
+                };
                 copy_into_wide(&mut nid.szTip, &hint);
 
                 // explorer.exe can refuse NIM_ADD in the moment right after it starts, which

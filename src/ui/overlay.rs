@@ -445,7 +445,7 @@ impl Overlay {
             self.selected = idx;
         }
         if resp.clicked() {
-            if let Some(c) = Combo::parse(&shortcut.keys).ok() {
+            if let Ok(c) = Combo::parse(&shortcut.keys) {
                 *action = Action::Fire(c);
             }
         }
